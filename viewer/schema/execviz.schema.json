@@ -1,0 +1,1093 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "execviz.schema.json",
+  "title": "execviz scenario (execviz/1)",
+  "description": "Execution scenario of a bug in a distributed system. Only types are fixed here; names live in scenarios. Generated from src/dsl.js; do not edit by hand.",
+  "type": "object",
+  "required": [
+    "dsl",
+    "title",
+    "actors",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "dsl": {
+      "const": "execviz/1"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ticket or scenario id"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "one-line title"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "optional summary"
+    },
+    "initial": {
+      "type": "string",
+      "minLength": 1,
+      "description": "initial conditions in prose"
+    },
+    "intro": {
+      "type": "object",
+      "description": "what the intro says about each top-level actor before step 1 (actor id -> phrase; \"\" leaves the actor out). Default: the actor's part of `initial` (\"A — ...\"), else a phrase from its type and contents",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "pronounce": {
+      "type": "object",
+      "description": "voice-over only: how to say a word that the automatic transliteration gets wrong, e.g. {\"queue\": \"кью\"}",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "invariants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "invariant"
+          }
+        }
+      }
+    },
+    "actors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/actor"
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/object"
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_\\-]*$",
+      "description": "scenario-local identifier"
+    },
+    "actorType": {
+      "enum": [
+        "node",
+        "client",
+        "service",
+        "component",
+        "thread",
+        "timer",
+        "clock",
+        "harness"
+      ],
+      "description": "node: process / host / server instance; client: external caller: user, application, driver; service: cluster-wide service or replicated group seen as one actor; component: logical subsystem inside a node (manager, handler, scheduler, monitor); thread: thread, thread pool, worker; timer: scheduled task / periodic tick; clock: wall, monotonic or logical clock; harness: test, operator, tool driving the system"
+    },
+    "objectType": {
+      "enum": [
+        "transaction",
+        "lock",
+        "record",
+        "replica",
+        "log",
+        "snapshot",
+        "future",
+        "state",
+        "config",
+        "storage",
+        "counter",
+        "value",
+        "error"
+      ],
+      "description": "transaction: unit of work with a lifecycle; lock: lock or lock queue on a resource; record: row / key / version / uncommitted write; replica: copy of a replicated group (shard, partition) on a node; log: log entry / index of a replicated log; snapshot: snapshot or checkpoint; future: future / promise / pending callback; state: in-memory or persisted metadata, context, cache; config: configuration / membership / ownership, incl. time-limited grants such as leases; storage: storage engine, data store, file; counter: quota, limit, resource counter, sequence number; value: plain value, timestamp, result; error: error / status returned to someone"
+    },
+    "relationType": {
+      "enum": [
+        "holds",
+        "waits",
+        "depends",
+        "replicates",
+        "member",
+        "subscribes",
+        "refers"
+      ],
+      "description": "holds: owns a lock / resource; waits: waits for a lock / future / actor; depends: depends on another entity; replicates: replication / follow link; member: member of a group / configuration; subscribes: subscription / watch; refers: generic reference"
+    },
+    "actorState": {
+      "enum": [
+        "up",
+        "busy",
+        "blocked",
+        "paused",
+        "partitioned",
+        "restarting",
+        "down",
+        "stopped"
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "required": [
+        "id",
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "$ref": "#/$defs/actorType"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "display name"
+        },
+        "in": {
+          "$ref": "#/$defs/id",
+          "description": "parent actor"
+        },
+        "state": {
+          "$ref": "#/$defs/actorState"
+        },
+        "attrs": {
+          "type": "object",
+          "description": "free key/value badges (term, timestamp, timeout...)",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      }
+    },
+    "object": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "$ref": "#/$defs/objectType"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "display name"
+        },
+        "at": {
+          "$ref": "#/$defs/id",
+          "description": "owner: actor or object"
+        },
+        "state": {
+          "type": "string"
+        },
+        "attrs": {
+          "type": "object",
+          "description": "free key/value badges (term, timestamp, timeout...)",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "volatile": {
+          "type": "boolean",
+          "description": "lost when its node crashes, stops or restarts"
+        },
+        "tone": {
+          "enum": [
+            "neutral",
+            "ok",
+            "warn",
+            "bad"
+          ],
+          "description": "override of the colour derived from state"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": [
+        "type",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/relationType"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "label"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": [
+        "text",
+        "ops"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "moment label: t1, t2..."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "what happens"
+        },
+        "result": {
+          "type": "boolean",
+          "description": "the final, observed result"
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/op"
+          }
+        }
+      }
+    },
+    "op": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/op_create"
+        },
+        {
+          "$ref": "#/$defs/op_set"
+        },
+        {
+          "$ref": "#/$defs/op_move"
+        },
+        {
+          "$ref": "#/$defs/op_destroy"
+        },
+        {
+          "$ref": "#/$defs/op_send"
+        },
+        {
+          "$ref": "#/$defs/op_deliver"
+        },
+        {
+          "$ref": "#/$defs/op_drop"
+        },
+        {
+          "$ref": "#/$defs/op_link"
+        },
+        {
+          "$ref": "#/$defs/op_unlink"
+        },
+        {
+          "$ref": "#/$defs/op_acquire"
+        },
+        {
+          "$ref": "#/$defs/op_release"
+        },
+        {
+          "$ref": "#/$defs/op_wait"
+        },
+        {
+          "$ref": "#/$defs/op_wake"
+        },
+        {
+          "$ref": "#/$defs/op_complete"
+        },
+        {
+          "$ref": "#/$defs/op_fail"
+        },
+        {
+          "$ref": "#/$defs/op_timeout"
+        },
+        {
+          "$ref": "#/$defs/op_crash"
+        },
+        {
+          "$ref": "#/$defs/op_stop"
+        },
+        {
+          "$ref": "#/$defs/op_restart"
+        },
+        {
+          "$ref": "#/$defs/op_pause"
+        },
+        {
+          "$ref": "#/$defs/op_resume"
+        },
+        {
+          "$ref": "#/$defs/op_wipe"
+        },
+        {
+          "$ref": "#/$defs/op_partition"
+        },
+        {
+          "$ref": "#/$defs/op_heal"
+        },
+        {
+          "$ref": "#/$defs/op_clock"
+        },
+        {
+          "$ref": "#/$defs/op_note"
+        },
+        {
+          "$ref": "#/$defs/op_violation"
+        }
+      ]
+    },
+    "op_create": {
+      "type": "object",
+      "required": [
+        "op",
+        "id",
+        "type",
+        "at"
+      ],
+      "properties": {
+        "op": {
+          "const": "create"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "$ref": "#/$defs/objectType"
+        },
+        "at": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "display name"
+        },
+        "state": {
+          "type": "string",
+          "description": "free text state of an object; actors use actorState"
+        },
+        "attrs": {
+          "type": "object",
+          "description": "free key/value badges (term, timestamp, timeout...)",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "volatile": {
+          "type": "boolean",
+          "description": "lost when its node crashes, stops or restarts"
+        },
+        "tone": {
+          "enum": [
+            "neutral",
+            "ok",
+            "warn",
+            "bad"
+          ],
+          "description": "override of the colour derived from state"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_set": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "set"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "type": "string"
+        },
+        "attrs": {
+          "type": "object",
+          "description": "free key/value badges (term, timestamp, timeout...)",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "display name"
+        },
+        "tone": {
+          "enum": [
+            "neutral",
+            "ok",
+            "warn",
+            "bad"
+          ],
+          "description": "override of the colour derived from state"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_move": {
+      "type": "object",
+      "required": [
+        "op",
+        "id",
+        "to"
+      ],
+      "properties": {
+        "op": {
+          "const": "move"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tone": {
+          "enum": [
+            "neutral",
+            "ok",
+            "warn",
+            "bad"
+          ],
+          "description": "override of the colour derived from state"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_destroy": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "destroy"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        },
+        "lost": {
+          "type": "boolean",
+          "description": "destroyed as a data loss (drawn red)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_send": {
+      "type": "object",
+      "required": [
+        "op",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "op": {
+          "const": "send"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "label"
+        },
+        "kind": {
+          "enum": [
+            "request",
+            "response",
+            "event"
+          ]
+        },
+        "arrive": {
+          "type": "boolean",
+          "description": "false: message stays in flight until deliver/drop"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_deliver": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "deliver"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_drop": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "drop"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_link": {
+      "type": "object",
+      "required": [
+        "op",
+        "type",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "op": {
+          "const": "link"
+        },
+        "type": {
+          "$ref": "#/$defs/relationType"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "label"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_unlink": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "const": "unlink"
+        },
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/relationType"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_acquire": {
+      "type": "object",
+      "required": [
+        "op",
+        "by",
+        "lock"
+      ],
+      "properties": {
+        "op": {
+          "const": "acquire"
+        },
+        "by": {
+          "$ref": "#/$defs/id"
+        },
+        "lock": {
+          "$ref": "#/$defs/id"
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "description": "lock mode"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_release": {
+      "type": "object",
+      "required": [
+        "op",
+        "by",
+        "lock"
+      ],
+      "properties": {
+        "op": {
+          "const": "release"
+        },
+        "by": {
+          "$ref": "#/$defs/id"
+        },
+        "lock": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_wait": {
+      "type": "object",
+      "required": [
+        "op",
+        "by",
+        "on"
+      ],
+      "properties": {
+        "op": {
+          "const": "wait"
+        },
+        "by": {
+          "$ref": "#/$defs/id"
+        },
+        "on": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "label"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_wake": {
+      "type": "object",
+      "required": [
+        "op",
+        "by",
+        "on"
+      ],
+      "properties": {
+        "op": {
+          "const": "wake"
+        },
+        "by": {
+          "$ref": "#/$defs/id"
+        },
+        "on": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_complete": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "complete"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_fail": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "fail"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_timeout": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "timeout"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "state": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_crash": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "crash"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_stop": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "stop"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_restart": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "restart"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_pause": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "pause"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_resume": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "resume"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_wipe": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "wipe"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "keep": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "children that survive a wipe"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_partition": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "partition"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_heal": {
+      "type": "object",
+      "required": [
+        "op",
+        "id"
+      ],
+      "properties": {
+        "op": {
+          "const": "heal"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_clock": {
+      "type": "object",
+      "required": [
+        "op",
+        "id",
+        "jump"
+      ],
+      "properties": {
+        "op": {
+          "const": "clock"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "jump": {
+          "type": "string",
+          "description": "clock jump, e.g. \"-5s\""
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_note": {
+      "type": "object",
+      "required": [
+        "op",
+        "text"
+      ],
+      "properties": {
+        "op": {
+          "const": "note"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        },
+        "at": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op_violation": {
+      "type": "object",
+      "required": [
+        "op",
+        "text"
+      ],
+      "properties": {
+        "op": {
+          "const": "violation"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "explanation"
+        },
+        "at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "minItems": 1
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

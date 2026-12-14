@@ -1,0 +1,42 @@
+# Only the tool itself goes to git: viewer/ code, tools, schema, docs, tests and the three.js bundle.
+
+# --- initial materials ---
+/task.md
+/scenarios.md
+/ref.*
+/screens/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+
+# --- scenarios and everything made from them ---
+viewer/scenarios/
+viewer/examples/
+viewer/scenarios.bundle.js
+viewer/audio/
+*.wav
+*.ogg
+*.mp3
+
+# --- Python / Node / Silero caches ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+node_modules/
+viewer/latest_silero_models.yml
+*.pt
+*.whl
+
+# --- editors and OS ---
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>execviz — execution scenarios</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body data-mode="3d">
+  <header>
+    <div class="brand">exec<span>viz</span></div>
+    <select id="scenario" title="Scenario"></select>
+    <label class="btn file" title="Open a scenario JSON (or drop it on the page)">Open…<input id="open" type="file" accept=".json,application/json" hidden></label>
+    <button id="mode" class="btn" title="Switch 2D / 3D (M)">2D</button>
+  </header>
+  <main>
+    <section id="stage">
+      <div id="view3d"></div>
+      <div id="labels"></div>
+      <div id="view2d"></div>
+      <div id="hud">
+        <div id="caption"></div>
+        <div id="what" hidden></div>
+        <div id="notes"></div>
+        <div id="violations"></div>
+      </div>
+      <div id="errors" hidden></div>
+    </section>
+    <aside>
+      <h1 id="title"></h1>
+      <p id="initial"></p>
+      <ol id="steps"></ol>
+      <div class="legend">
+        <span class="t-ok">● ok</span><span class="t-warn">● waiting / in flight</span><span class="t-bad">● failure / violation</span>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <button id="first" class="btn" title="To the start">⏮</button>
+    <button id="prev" class="btn" title="Previous step (←)">◀◀</button>
+    <button id="play" class="btn play" title="Play / pause (Space)">▶</button>
+    <button id="next" class="btn" title="Animate next step (→)">▶▶</button>
+    <button id="voice" class="btn toggle" title="Voice-over (V). Generate it with: python tools/voice.py SCENARIO-ID">🔊 voice</button>
+    <button id="stepmode" class="btn toggle" title="Step mode: play stops at the end of every step, before its details fade (S)">step</button>
+    <input id="scrub" type="range" min="0" max="1" step="0.001" value="0">
+    <span id="counter">0 / 0</span>
+    <label>speed <select id="speed" title="Speed (+/−)"></select></label>
+  </footer>
+  <script src="vendor/three.bundle.min.js"></script>
+  <script src="src/dsl.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/render2d.js"></script>
+  <script src="src/render3d.js"></script>
+  <script src="scenarios.bundle.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
