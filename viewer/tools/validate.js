@@ -10,7 +10,9 @@ process.stdin.on('end', () => {
   let sc;
   try { sc = JSON.parse(raw); } catch (e) { out.errors.push('invalid JSON: ' + e.message); return done(out); }
   try {
-    const r = compile(sc);
+    let src = null;
+    if (sc && sc.kind === 'diff' && sc.source) { try { src = require('./diffsrc.js').resolve(sc); } catch (e) { out.errors.push('source: ' + e.message); return done(out); } }
+    const r = compile(sc, { src });
     out.errors = r.errors; out.warnings = r.warnings || [];
     if (r.model) {
       out.id = r.model.meta.id || null; out.steps = r.model.steps.length;

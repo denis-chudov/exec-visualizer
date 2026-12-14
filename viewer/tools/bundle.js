@@ -13,4 +13,18 @@ if (process.argv.includes('--check')) {
   if (!all.length && !fs.existsSync(out)) { console.log('no scenarios, no bundle: nothing to check'); process.exit(0); }
   if (!fs.existsSync(out) || fs.readFileSync(out, 'utf8') !== body) { console.error('scenarios.bundle.js is out of date: run node tools/bundle.js'); process.exit(1); }
   console.log('bundle is up to date');
-} else { fs.writeFileSync(out, body); console.log(`wrote ${out} (${all.length} scenarios)`); }
+} else {
+  fs.writeFileSync(out, body);
+  console.log(`wrote ${out} (${all.length} scenarios)`);
+  // a diff's code (its source resolved: files before and after, the diff): scenarios/<ID>.src.js, loaded on demand
+  const diffsrc = require('./diffsrc.js');
+  for (const sc of all) {
+    if (sc.kind !== 'diff' || !sc.source || !sc.id) continue;
+    try {
+      const js = diffsrc.sidecar(sc.id, diffsrc.resolve(sc));
+      const f = path.join(dir, `${sc.id}.src.js`);
+      if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== js) fs.writeFileSync(f, js);
+      console.log(`  ${sc.id}.src.js (${Math.round(js.length / 1024)} KB)`);
+    } catch (e) { console.error(`  ${sc.id}: source not resolved: ${e.message}`); }
+  }
+}

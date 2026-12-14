@@ -1,0 +1,25 @@
+{
+  "name": "execviz-sample",
+  "displayName": "execviz (sample)",
+  "description": "A sample: the execviz player in a webview, driven by the scenario JSON of the active editor; the code of each step opens and lights in the editor.",
+  "version": "0.0.1",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.80.0" },
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      { "command": "execviz.showScenario", "title": "ExecViz: Show scenario" },
+      { "command": "execviz.stepAtCursor", "title": "ExecViz: Go to the step of the code at the cursor" }
+    ],
+    "configuration": {
+      "title": "execviz",
+      "properties": {
+        "execviz.viewerPath": { "type": "string", "default": "", "description": "The execviz viewer folder (the one with index.html). Empty: the folder two levels above this extension (viewer/embed/vscode)." },
+        "execviz.codeIn": { "type": "string", "enum": ["editor", "player", "both"], "default": "both", "description": "Where the code of a step is shown: the editor (the player's own code panel is hidden), the player, or both." },
+        "execviz.openWorkspaceFiles": { "type": "boolean", "default": true, "description": "Open the workspace file for the code after the change when the workspace has it; otherwise (and for the code before the change) a read-only copy from the scenario's source." }
+      }
+    }
+  }
+}

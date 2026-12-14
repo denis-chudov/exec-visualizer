@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- a strict CSP, as in an editor's webview: no inline scripts or styles, no eval -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>execviz inside a page</title>
+<link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <!-- The player as a part of a page (no iframe): ExecViz.mount(element, options), see page.js. Two players side by
+       side, each in a box of its own size; the page's own #title, #steps, .btn are not touched by the player's CSS. -->
+  <h1 id="title">A host page</h1>
+  <p class="btn">The host's own element with id="title" and class="btn": the player does not restyle them.</p>
+  <div class="grid">
+    <div id="a" class="box"></div>
+    <div id="b" class="box small"></div>
+  </div>
+  <pre id="steps"></pre>
+  <script src="../vendor/three.bundle.min.js"></script>
+  <script src="../src/dsl.js"></script>
+  <script src="../src/engine.js"></script>
+  <script src="../src/render2d.js"></script>
+  <script src="../src/render3d.js"></script>
+  <script src="../src/hb.js"></script>
+  <script src="../src/diffcore.js"></script>
+  <script src="../src/diffview.js"></script>
+  <script src="../src/svgexport.js"></script>
+  <script src="../src/embed.js"></script>
+  <script src="../scenarios.bundle.js"></script>
+  <script src="../src/app.js"></script>
+  <script src="page.js"></script>
+</body>
+</html>

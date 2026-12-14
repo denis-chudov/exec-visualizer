@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>execviz in an iframe</title>
+<link rel="stylesheet" href="iframe.css">
+</head>
+<body>
+  <!-- A host page: the player in an iframe of any size, driven by postMessage. The player tells the host what it
+       does (execviz.step, execviz.code, …); the log on the right shows those messages. -->
+  <div class="bar">
+    <select id="scn" title="Scenario"></select>
+    <button data-cmd="play">play</button>
+    <button data-cmd="pause">pause</button>
+    <button data-cmd="prev">◀</button>
+    <button data-cmd="next">▶</button>
+    <button data-cmd="now">now</button>
+    <button data-cmd="after">after</button>
+    <button data-cmd="mode">2D / 3D</button>
+    <button data-cmd="steps">steps panel</button>
+    <button data-cmd="state">getState</button>
+    <label>size <select id="size"><option value="100%x100%">fill</option><option value="600x400" selected>600×400</option><option value="420x300">420×300</option><option value="900x560">900×560</option></select></label>
+  </div>
+  <div class="row">
+    <div class="host"><iframe id="player" src="../index.html?scenario=IGN-7527&mode=2d&autoplay=0" title="execviz player"></iframe></div>
+    <pre id="log"></pre>
+  </div>
+  <script src="iframe.js"></script>
+</body>
+</html>

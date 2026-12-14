@@ -26,19 +26,32 @@ for (const f of files) {
     assert.deepEqual(validate(schema, load(f)), []);
   });
 
-  test(`${label(f)}: compiles, shows a violation and animates every step`, () => {
-    const sc = load(f);
-    const { errors, model } = dsl.compile(sc);
+  test(`${label(f)}: compiles, ends in a violation (bug) or a success (normal, proof) and animates every step`, () => {
+    const sc0 = load(f);
+    const { errors, model: m0 } = dsl.compile(sc0);
     assert.deepEqual(errors, []);
+    // alternatives (and a diff): every run is checked as a scenario of its own kind
+    const keys = m0.alt ? m0.alt.runs.concat('now') : [];
+    const runSteps = (run) => sc0.steps.map((r) => (!Object.keys(r).some((k) => keys.includes(k)) ? r : run in r ? r[run] : 'baseline' in r ? r.baseline : r.now)).filter((s) => s != null);
+    const runs = m0.alt ? m0.alt.runs.map((run) => [{ kind: m0.alt.kinds[run], steps: runSteps(run) }, m0.alt.models[run]]) : [[sc0, m0]];
+    for (const [sc, model] of runs) checkRun(sc, model);
+  });
+}
+
+function checkRun(sc, model) {
+  {
     const n = model.steps.length;
     assert.equal(model.snaps.length, n + 1);
-    assert.ok(model.snaps[n].violations.length > 0, 'final snapshot has a violation');
-    assert.ok(model.steps[n - 1].events.some((e) => e.kind === 'violation'), 'last step shows the violation');
+    const end = sc.kind === 'bug' ? 'violation' : 'success';
+    assert.ok(model.snaps[n][end === 'success' ? 'successes' : 'violations'].length > 0, `final snapshot has a ${end}`);
+    if (sc.kind !== 'proof') assert.ok(model.steps[n - 1].events.some((e) => e.kind === end), `last step shows the ${end}`);
+    // a proof: every claim holds on the execution graph
+    if (sc.kind === 'proof') { assert.ok(model.hb.claims.length > 0); for (const c of model.hb.claims) assert.ok(c.holds, c.id); }
     // every step except a pure-violation result gets a plain description of what changes
     model.steps.forEach((s, i) => {
       assert.ok(Array.isArray(s.desc), `step ${i + 1} has desc`);
       for (const line of s.desc) assert.ok(typeof line === 'string' && line && !/\bundefined\b/.test(line), `step ${i + 1}: ${line}`);
-      const acts = sc.steps[i].ops.filter((o) => !['note', 'violation'].includes(o.op));
+      const acts = sc.steps[i].ops.filter((o) => !['note', 'violation', 'success'].includes(o.op));
       if (acts.length) assert.ok(s.desc.length > 0, `step ${i + 1} describes its ops`);
     });
     const L = engine.layout(model);
@@ -48,7 +61,9 @@ for (const f of files) {
       // at integer positions the frame equals snapshot k
       const fr = engine.frameAt(model, L, k);
       const alive = Object.entries(model.snaps[k].ents).filter(([, e]) => e.alive).map(([id]) => id).sort();
-      assert.deepEqual(fr.ents.filter((e) => e.alpha > 0.999).map((e) => e.id).sort(), alive, `snapshot ${k}`);
+      // (a change dims what only the other run uses: it is alive here all the same)
+      const live = (e) => (e.ghost ? !!(model.snaps[k].ents[e.id] && model.snaps[k].ents[e.id].alive) : e.alpha > 0.999);
+      assert.deepEqual(fr.ents.filter(live).map((e) => e.id).sort(), alive, `snapshot ${k}`);
       if (k === n) break;
       // in-between frames are finite and messages move along their path
       for (const u of [0.1, 0.3, 0.5, 0.8, 0.99]) {
@@ -68,7 +83,7 @@ for (const f of files) {
       assert.equal((svg.match(/<g\b/g) || []).length, (svg.match(/<\/g>/g) || []).length);
       assert.ok(!svg.includes('NaN') && !svg.includes('undefined'));
     }
-  });
+  }
 }
 
 // ---- the DSL rejects what does not exist -----------------------------------
@@ -120,9 +135,48 @@ test('requires a violation', () => {
   assert.match(errorsOf(sc).join('\n'), /no "violation" op/);
 });
 
+test('scenario kind is required: a bug needs a violation, a normal run a success and no violation', () => {
+  const sc = base(); delete sc.kind;
+  assert.match(errorsOf(sc).join('\n'), /"kind" is required/);
+  const sc2 = base(); sc2.kind = 'story';
+  assert.match(errorsOf(sc2).join('\n'), /"kind" is required/);
+  const ok = load('normal.json');
+  assert.deepEqual(errorsOf(ok), []);
+  const r = dsl.compile(ok);
+  const last = r.model.snaps[r.model.snaps.length - 1];
+  assert.equal(last.successes.length, 1);
+  assert.ok(last.ents.e5.succeeded && last.ents.f5.succeeded);
+  assert.ok(r.model.steps[r.model.steps.length - 1].events.some((e) => e.kind === 'success'));
+  const noSucc = clone(ok); for (const s of noSucc.steps) s.ops = s.ops.filter((o) => o.op !== 'success');
+  assert.match(errorsOf(noSucc).join('\n'), /no "success" op/);
+  const withVio = clone(ok); withVio.steps[2].ops.push({ op: 'violation', text: 'x' });
+  assert.match(errorsOf(withVio).join('\n'), /normal scenario has no "violation"/);
+  const badAnchor = clone(ok); badAnchor.steps[3].ops[3].at = ['nope'];
+  assert.match(errorsOf(badAnchor).join('\n'), /success anchor "nope" is unknown/);
+  // a bug scenario may show successes on the way
+  const bugOk = base(); bugOk.steps[0].ops.push({ op: 'success', at: 'm', text: 'J1 got the mutex' });
+  assert.deepEqual(errorsOf(bugOk), []);
+});
+
+test('tones: green for done, yellow for under way, orange for waiting, red for failure', () => {
+  const t = dsl.toneOf;
+  assert.equal(t('committed'), 'good'); assert.equal(t('applied'), 'good'); assert.equal(t('acked by F'), 'good'); assert.equal(t('ok'), 'good');
+  assert.equal(t('uncommitted'), 'progress'); assert.equal(t('pending'), 'progress'); assert.equal(t('in flight'), 'progress'); assert.equal(t('incomplete'), 'progress');
+  assert.equal(t('waiting'), 'warn'); assert.equal(t('pending forever'), 'warn'); assert.equal(t('restarted'), 'warn');
+  assert.equal(t('aborted'), 'bad'); assert.equal(t('commit failed'), 'bad');
+  assert.equal(t('leader'), 'ok'); assert.equal(t('held'), 'ok');
+  assert.equal(t('v7'), 'neutral'); assert.equal(t('waiting', 'good'), 'good');
+});
+
+test('2D view marks success anchors with a check and green', () => {
+  const sc = load('normal.json'); const r = dsl.compile(sc); const L = engine.layout(r.model);
+  const svg = renderSVG(r.model, L, engine.frameAt(r.model, L, r.model.steps.length));
+  assert.match(svg, /✓/); assert.match(svg, /#46e08c/);
+});
+
 test('crash drops volatile objects and in-flight messages to the actor; durable ones stay', () => {
   const sc = {
-    dsl: dsl.VERSION, title: 't',
+    dsl: dsl.VERSION, kind: 'bug', title: 't',
     actors: [{ id: 'a', type: 'node' }, { id: 'b', type: 'node' }],
     objects: [{ id: 'v', type: 'state', at: 'b', volatile: true }, { id: 'd', type: 'record', at: 'b' }],
     steps: [
@@ -141,7 +195,7 @@ test('crash drops volatile objects and in-flight messages to the actor; durable 
 
 test('a message in flight is drawn half-way and finishes on deliver', () => {
   const sc = {
-    dsl: dsl.VERSION, title: 't',
+    dsl: dsl.VERSION, kind: 'bug', title: 't',
     actors: [{ id: 'a', type: 'node' }, { id: 'b', type: 'node' }],
     steps: [
       { text: 's1', ops: [{ op: 'send', id: 'm', from: 'a', to: 'b', arrive: false }] },
@@ -162,7 +216,7 @@ test('a message in flight is drawn half-way and finishes on deliver', () => {
 
 test('a delivered message stays readable into the next step, then fades', () => {
   const sc = {
-    dsl: dsl.VERSION, title: 't',
+    dsl: dsl.VERSION, kind: 'bug', title: 't',
     actors: [{ id: 'a', type: 'node' }, { id: 'b', type: 'node' }],
     steps: [
       { text: 's1', ops: [{ op: 'send', id: 'm', from: 'a', to: 'b', label: 'hello' }] },

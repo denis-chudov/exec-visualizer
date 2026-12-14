@@ -130,7 +130,8 @@ def run(argv):
         return out, 3
     va = argparse.Namespace(speaker=args.speaker or opts.get('speaker') or cfg['speaker'],
                             effect=args.effect or opts.get('effect') or cfg['effect'],
-                            model=cfg['model'], rate=cfg['rate'], format=cfg['format'], listen=None)
+                            model=cfg['model'], rate=cfg['rate'], format=cfg['format'], listen=None,
+                            engine='silero', voice=cfg.get('voice'), variant=None)
     out['voice'] = {'ok': False, 'speaker': va.speaker, 'effect': va.effect, 'dir': f'audio/{sid}'}
     if va.speaker not in voice.SPEAKERS or va.effect not in voice.EFFECTS:
         out['voice']['error'] = f'speaker must be one of {voice.SPEAKERS}, effect one of {voice.EFFECTS}'

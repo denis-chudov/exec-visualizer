@@ -11,7 +11,7 @@ function validate(schema, data, root = schema, path = '$') {
   }
   if (schema.type) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
-    if (!types.includes(typeOf(data))) return errs.concat(`${path}: expected ${types.join('|')}, got ${typeOf(data)}`);
+    if (!types.includes(typeOf(data)) && !(types.includes('integer') && Number.isInteger(data))) return errs.concat(`${path}: expected ${types.join('|')}, got ${typeOf(data)}`);
   }
   if ('const' in schema && data !== schema.const) errs.push(`${path}: must be ${JSON.stringify(schema.const)}`);
   if (schema.enum && !schema.enum.includes(data)) errs.push(`${path}: ${JSON.stringify(data)} not in [${schema.enum.join(', ')}]`);

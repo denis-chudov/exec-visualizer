@@ -1,6 +1,6 @@
 # Only the tool itself goes to git: viewer/ code, tools, schema, docs, tests and the three.js bundle.
 
-# --- initial materials ---
+# --- your own materials (task, ticket list, pictures, screenshots) ---
 /task.md
 /scenarios.md
 /ref.*
@@ -17,6 +17,7 @@ viewer/scenarios/
 viewer/examples/
 viewer/scenarios.bundle.js
 viewer/audio/
+viewer/export/
 *.wav
 *.ogg
 *.mp3
@@ -28,6 +29,16 @@ __pycache__/
 *.pyc
 node_modules/
 viewer/latest_silero_models.yml
+# a second voice engine's models and takes (python tools/voice.py --engine kokoro --variant ...)
+*.onnx
+*.bin
+
+# --- the VS Code extension example: packaging and test runs ---
+*.vsix
+.vscode-test/
+viewer/embed/vscode/out/
+viewer/embed/vscode/dist/
+viewer/embed/vscode/package-lock.json
 *.pt
 *.whl
 
@@ -40,3 +51,5 @@ viewer/latest_silero_models.yml
 .DS_Store
 Thumbs.db
 desktop.ini
+*.log
+npm-debug.log*

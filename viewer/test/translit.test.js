@@ -9,10 +9,10 @@ const ROOT = path.join(__dirname, '..');
 const PY = (() => { for (const p of ['python3', 'python', 'py']) { try { if (spawnSync(p, ['--version']).status === 0) return p; } catch (e) { /* next */ } } return null; })();
 
 // one Python run for every case: {cmu, out: {text: speakable(text)}, rules: {word: _by_rules(word)}}
-function translit(texts, rulesWords = []) {
+function translit(texts, rulesWords = [], how = []) {
   const code = 'import sys, json; sys.path.insert(0, "tools"); import translit as t; a = json.loads(sys.stdin.read()); '
-    + 'print(json.dumps({"cmu": bool(t._cmu()), "out": {x: t.speakable(x) for x in a["t"]}, "rules": {w: t._by_rules(w) for w in a["r"]}}, ensure_ascii=False))';
-  const r = spawnSync(PY, ['-c', code], { cwd: ROOT, input: JSON.stringify({ t: texts, r: rulesWords }), encoding: 'utf8' });
+    + 'print(json.dumps({"cmu": bool(t._cmu()), "lex": bool(t._msk()), "how": {w: t.resolve(w)[1] for w in a.get("h", [])}, "out": {x: t.speakable(x) for x in a["t"]}, "rules": {w: t._by_rules(w) for w in a["r"]}}, ensure_ascii=False))';
+  const r = spawnSync(PY, ['-c', code], { cwd: ROOT, input: JSON.stringify({ t: texts, r: rulesWords, h: how }), encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
@@ -21,11 +21,17 @@ const skip = PY ? false : 'python not found';
 
 test('letters, acronyms and identifiers are spelled with English letter names', { skip }, () => {
   const cases = {
-    'B': 'би', 'A': 'эй', 'x1': 'экс один', 'v12': 'ви двенадцать', 'XY+Z': 'экс уай плюс зед',
-    'BBC': 'би би си', 'HTML': 'эйч ти эм эл', 'a cat': 'э кэт', 'a/b': 'э слэш би', 'x → y': 'экс в уай',
+    'B': 'би', 'A': 'эй', 'x1': '+икс один', 'v12': 'ви двенадцать', 'XY+Z': 'экс уай плюс з+ет',
+    'BBC': 'би би си', 'HTML': 'эйч ти эм эл', 'a cat': 'э кэт', 'a/b': 'э слэш би', 'x → y': '+икс в +игрек',
   };
   const { out, cmu } = translit(Object.keys(cases));
   if (!cmu) cases['a cat'] = 'э кат'; // the letter rules read "a" as in the spelling
+  for (const [k, v] of Object.entries(cases)) assert.equal(out[k], v, k);
+});
+
+test('x, y, z alone are variable names: икс, игрек, зет (the IT lexicon); in an acronym they are letters', { skip }, () => {
+  const cases = { 'ключ x': 'ключ +икс', 'x=7': '+икс равно семь', 'row y': 'р+оу +игрек', 'Z': 'з+ет', 'XY': 'экс уай' };
+  const { out } = translit(Object.keys(cases));
   for (const [k, v] of Object.entries(cases)) assert.equal(out[k], v, k);
 });
 
@@ -73,4 +79,66 @@ test('every output: no Latin letters or digits left, at most one stress mark per
     for (const w of s.split(/[\s,.;:!?—-]+/)) assert.ok((w.match(/\+/g) || []).length <= 1, w);
     assert.ok(!/\+(?![аеёиоуыэюяАЕЁИОУЫЭЮЯ])/.test(s), s);
   }
+});
+
+test('English reading rules: lexicon words keep their real pronunciation (time -> тайм, not тиме)', { skip }, () => {
+  const cases = { write: 'райт', intent: 'инт+ент', lease: 'лис', cleanup: 'кл+инап', future: 'ф+ючер', replica: 'р+еплика',
+    primary: 'пр+аймери', partition: 'парт+ишн', recovery: 'рек+овери', scan: 'скэн', lock: 'лок', time: 'тайм', state: 'стэйт' };
+  const r = translit(Object.keys(cases));
+  if (!r.cmu) return;
+  for (const [k, v] of Object.entries(cases)) assert.equal(r.out[k], v, k);
+});
+
+test('words the dictionaries lack whole: the larger lexicon, then a split into words and English endings', { skip }, () => {
+  const words = ['timestamp', 'vacuumized', 'elapses', 'retries', 'upserted', 'writeIntent', 'leaseholders'];
+  const r = translit(words, [], words);
+  if (!r.cmu || !r.lex) return; // cmudict or misaki not installed here
+  assert.equal(r.out.timestamp, 'т+аймстэмп');           // lexicon: t AY1 m s t AE2 m p
+  assert.equal(r.how.vacuumized, 'split:vacuum+ized');
+  assert.equal(r.out.vacuumized, 'в+экюмайзд');
+  assert.equal(r.out.elapses, 'эл+эпсиз');              // after s: -es is said "из"
+  assert.equal(r.how.retries, 'split:re+tries');
+  assert.equal(r.out.retries, 'р+итрайз');              // the prefix is unstressed, the stem leads
+  assert.equal(r.how.upserted, 'split:up+sert+ed');
+  assert.match(r.out.upserted, /тед$/);                  // after t: -ed is a syllable, as in committed
+  assert.equal(r.out.writeIntent, 'райт инт+ент');
+  assert.match(r.how.leaseholders, /^(lexicon|split:leasehold(er)?\+(ers|s))$/);
+});
+
+test('short all-caps runs are spelled, a three-letter word the lexicon knows is read; ng before k is н', { skip }, () => {
+  const r = translit(['RW', 'PD', 'RO', 'ERR', 'sync', 'thinking']);
+  assert.equal(r.out.RW, 'ар дабл ю');
+  assert.equal(r.out.PD, 'пи ди');
+  assert.equal(r.out.RO, 'ар оу');
+  if (!r.cmu) return;
+  assert.equal(r.out.ERR, 'эр');
+  assert.equal(r.out.sync, 'синк');
+  assert.equal(r.out.thinking, 'с+инкинг');
+});
+
+test('the letter rules know the silent final e', { skip }, () => {
+  const { rules } = translit([], ['zime', 'blate', 'frote']);
+  assert.equal(rules.zime, 'займ');
+  assert.equal(rules.blate, 'блэйт');
+  assert.equal(rules.frote, 'фр+оут');
+});
+
+test('a homograph takes the variant nearest the other lexicon\'s default reading (read: рид, not ред)', { skip }, () => {
+  const r = translit(['read', 'lead', 'intent', 'commit']);
+  if (!r.cmu || !r.lex) return;
+  assert.equal(r.out.read, 'рид');
+  assert.equal(r.out.lead, 'лид');
+  assert.equal(r.out.intent, 'инт+ент');
+  assert.equal(r.out.commit, 'ком+ит');
+});
+
+test('the general IT lexicon (tools/it-lexicon.txt) comes before the dictionaries, any case', { skip }, () => {
+  const r = translit(['id', 'ID', 'txId', 'json', 'stdout', 'mutex'], [], ['id', 'regex']);
+  assert.equal(r.out.id, 'ай+ди');
+  assert.equal(r.out.ID, 'ай+ди');
+  assert.equal(r.out.txId, 'ти экс ай+ди');
+  assert.equal(r.out.json, 'дж+ейсон');
+  assert.equal(r.out.stdout, 'эс ти ди +аут');
+  assert.equal(r.out.mutex, 'м+ьютекс');
+  assert.equal(r.how.id, 'it-lexicon');
 });
