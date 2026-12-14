@@ -44,6 +44,7 @@
   const SHARED_GAP = 0.6;     // between the actors' groups and the row of shared things
   const BAND_GAP = 0.6;       // between the bands of two kinds of actors
   const FRAME_GAP = 0.12;     // between two frames of one band
+  const BAND_MAX = 6;         // a band of actors wraps only when it has more of them than this
   const ASPECT = 1.4, ASPECT_WEIGHT = 0.5;   // a container's preferred width / height, and how much it matters
   // kinds side by side, in this order (others after them, in the order they appear)
   const ACTOR_ORDER = ['node', 'service', 'component', 'thread', 'timer', 'clock', 'client', 'harness'];
@@ -129,13 +130,6 @@
     const inner = {};   // container -> {w, h, cells: [{id, x, y, w, h, sub}]} in its own units
     const sizeOf = (c, guard = 0) => {
       if (inner[c]) return inner[c];
-      // a group (an actor and its things in a thin frame) may lie flat (a row) or stand (a column): both shapes
-      const shapesOf = (g) => {
-        if (containers.has(g.id) && guard < 20) { const z = sizeOf(g.id, guard + 1); return [{ id: g.id, w: z.w * SUB, h: z.h * SUB, sub: true }]; }
-        if (g.members.length < 2) return [{ id: g.id, w: CELL, h: CELL, sub: false }];
-        const n = g.members.length, mk = (cols) => ({ id: g.id, w: cols * CELL + 2 * GROUP_PAD, h: Math.ceil(n / cols) * CELL + 2 * GROUP_PAD, sub: false, members: g.members, cols });
-        return [mk(Math.min(COLS, n)), mk(1)];
-      };
       // each kind of actor is a band of its own (the threads together, the components together), the bands well
       // apart; what is shared (or nobody's) is the last band
       const bands = [];
@@ -144,15 +138,34 @@
         if (last && last.type === ty) last.groups.push(g); else bands.push({ type: ty, groups: [g] });
       }
       const shared = loose[c].map((id) => ({ id, w: CELL, h: CELL, sub: false }));
-      // the ways to lay a band out: all its frames flat or all standing, in 1..n lines
-      const optionsOf = (cellsBy) => {
+      // a band where any actor has things of its own: every actor of it in a frame, all frames alike (one size, one
+      // way: lying flat, the actor first in a row, or standing, the actor on top), a grid
+      const bandCells = (b, o) => {
+        const framed = b.groups.some((g) => g.members.length > 1 && !(containers.has(g.id) && guard < 20));
+        if (!framed) {
+          if (o) return null;
+          return b.groups.map((g) => {
+            if (containers.has(g.id) && guard < 20) { const z = sizeOf(g.id, guard + 1); return { id: g.id, w: z.w * SUB, h: z.h * SUB, sub: true }; }
+            return { id: g.id, w: CELL, h: CELL, sub: false };
+          });
+        }
+        const most = Math.max(...b.groups.map((g) => g.members.length));
+        const cols = o ? 1 : Math.min(COLS, most), rows = Math.ceil(most / cols);
+        return b.groups.map((g) => {
+          if (containers.has(g.id) && guard < 20) { const z = sizeOf(g.id, guard + 1); return { id: g.id, w: z.w * SUB, h: z.h * SUB, sub: true }; }
+          return { id: g.id, w: cols * CELL + 2 * GROUP_PAD, h: rows * CELL + 2 * GROUP_PAD, sub: false, members: g.members, cols };
+        });
+      };
+      // the ways to lay a band out: flat or standing; in one line, wrapped only when it is wider than BAND_MAX cells
+      const optionsOf = (cellsBy, free) => {
         const out = [];
         for (const o of [0, 1]) {
           const cs = cellsBy(o);
           if (!cs) continue;
-          for (let k = 1; k <= cs.length; k++) {
+          const kMin = free ? 1 : Math.max(1, Math.ceil(cs.length / BAND_MAX)), kMax = free ? cs.length : kMin;
+          for (let k = kMin; k <= kMax; k++) {
             const per = Math.ceil(cs.length / k);
-            if (k > 1 && Math.ceil(cs.length / (k - 1)) === per) continue;   // the same split as fewer lines
+            if (k > kMin && Math.ceil(cs.length / (k - 1)) === per) continue;   // the same split as fewer lines
             const lines = [];
             for (let i = 0; i < cs.length; i += per) lines.push(cs.slice(i, i + per));
             const lw = lines.map((l) => l.reduce((s, d) => s + d.w, 0) + FRAME_GAP * (l.length - 1));
@@ -162,12 +175,8 @@
         }
         return out;
       };
-      const opts = bands.map((b) => optionsOf((o) => {
-        const sh = b.groups.map(shapesOf);
-        if (o === 1 && !sh.some((x) => x.length > 1)) return null;   // nothing could stand: no second option
-        return sh.map((x) => x[Math.min(o, x.length - 1)]);
-      }));
-      if (shared.length) opts.push(optionsOf((o) => (o ? null : shared)).map((x) => ({ ...x, shared: true })));
+      const opts = bands.map((b) => optionsOf((o) => bandCells(b, o), false));
+      if (shared.length) opts.push(optionsOf((o) => (o ? null : shared), true).map((x) => ({ ...x, shared: true })));
       // the most compact choice: least area, a little against very tall or very wide frames; the first wins ties
       const cost = (pick) => {
         // the frame as it will be drawn: its header and margins included

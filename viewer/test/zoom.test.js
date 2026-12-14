@@ -205,3 +205,21 @@ test('timeline: a link there from the start shows up with its first step; the ot
   assert.ok(!at(3.6).ents.some((e) => e.id === 'aq'), 'no ghost before the step');
   assert.ok(at(4.8).ents.some((e) => e.id === 'aq' && e.ghost));
 });
+
+test('layout: a band with frames frames every actor of it, all alike, in one row unless it is very wide', () => {
+  const { L } = load('bands.json');
+  const P = (id) => L.slotPos[id + '@N'];
+  const threads = ['rpc', 'S', 'F', 'P'];
+  for (const t of threads) assert.ok(L.groups[t], `${t} has a frame, things of its own or not`);
+  const sizes = new Set(threads.map((t) => `${L.groups[t].w.toFixed(3)}x${L.groups[t].h.toFixed(3)}`));
+  assert.equal(sizes.size, 1, 'one size: ' + [...sizes]);
+  assert.equal(new Set(threads.map((t) => P(t).y.toFixed(3))).size, 1, 'four threads in one row');
+  assert.ok(threads.every((t, i) => !i || P(t).x > P(threads[i - 1]).x), 'in their order');
+  assert.equal(P('rS').x, P('S').x); assert.ok(P('rS').y > P('S').y, 'standing frames: the ring under its stripe');
+  // seven threads: still one size of frame, wrapped into two rows of a grid
+  const sc = require('./fixtures/bands.json'), more = JSON.parse(JSON.stringify(sc));
+  for (let i = 0; i < 3; i++) more.actors.push({ id: 'x' + i, type: 'thread', name: 'x' + i, in: 'N' });
+  const r = dsl.compile(more); assert.deepEqual(r.errors, []);
+  const L2 = engine.layout(r.model), ys = new Set(['rpc', 'S', 'F', 'P', 'x0', 'x1', 'x2'].map((t) => L2.slotPos[t + '@N'].y.toFixed(3)));
+  assert.equal(ys.size, 2);
+});
