@@ -27,6 +27,9 @@ function declOf(line) {
   if (t) return { kind: 'type', name: t[1] };
   const m = METHOD.exec(line);
   if (m && !KEYWORDS.has(m[1]) && !/^\s*(?:return|new|throw|else|case)\b/.test(line) && !/[=]\s*[^=]/.test(line.split('(')[0]) && !/^\s*[\w$.]+\s*\(/.test(line)) return { kind: 'method', name: m[1] };
+  // a JS/TS method or constructor without modifiers: "name(args) {" (a call does not end with "{"; a lambda has an arrow)
+  const js = /^\s*(?:get\s+|set\s+|async\s+|\*\s*)?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::\s*[^={;]+)?\{\s*$/.exec(line);
+  if (js && !KEYWORDS.has(js[1]) && !/=>|->/.test(line)) return { kind: 'method', name: js[1] };
   return null;
 }
 
@@ -77,7 +80,7 @@ function hunksOf(file, context) {
     rows.forEach((r, i) => { if (r.t !== ' ') for (let j = Math.max(0, i - context); j <= Math.min(rows.length - 1, i + context); j++) keep[j] = true; });
     const kept = rows.filter((r, i) => keep[i]);
     const scopes = [...new Set(rows.filter((r) => r.t !== ' ').map((r) => r.scope || '(top of file)'))];
-    const byScope = {};
+    const byScope = Object.create(null);   // scope names such as constructor or toString are plain keys
     for (const r of rows) if (r.t !== ' ') { const k = r.scope || '(top of file)'; byScope[k] = byScope[k] || [0, 0]; byScope[k][r.t === '+' ? 0 : 1]++; }
     return {
       id: `${base}#${k + 1}`,
@@ -110,7 +113,10 @@ function main(argv) {
   if (!opt.src) { console.error('usage: git diff A B | node tools/diff2json.js - [--list | --scope REGEX ...] [--tests] [--context N] [--out FILE]'); process.exit(2); }
   const text = opt.src === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(opt.src, 'utf8');
   const files = parse(text).filter((f) => opt.tests || !isTest(f.path));
-  const all = files.flatMap((f) => hunksOf(f, opt.context));
+  // a file the scopes cannot be read from is listed with a warning, never stops the rest
+  const all = files.flatMap((f) => {
+    try { return hunksOf(f, opt.context); } catch (e) { console.error(`warning: ${f.path}: ${e.message}; skipped`); return []; }
+  });
   if (opt.list) {
     const byScope = new Map();
     for (const h of all) for (const [sc, [p, m]] of Object.entries(h.byScope)) {
