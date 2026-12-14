@@ -9,7 +9,11 @@
 
   // a change: the other run's part is dimmed, its outlines, ring and label keep their colour at these opacities
   const GHOST_EDGE = 0.7, GHOST_RING = 0.6, GHOST_LABEL = 0.75;
+  // links by kind: saturated, readable on the dark, violet and emerald backgrounds
+  const LINK_COL = { waits: 0xffa33a, holds: 0x3ee0ff, depends: 0xffd83a, replicates: 0x6f8cff, member: 0x8fd0ff, subscribes: 0x3ee8b0, refers: 0x5cb0ff };
   const TONE = { neutral: 0x3a8fd0, ok: 0x52d9ff, good: 0x3ee88a, progress: 0xffd83a, warn: 0xffa33a, bad: 0xff3048, added: 0xb46cff, added2: 0x2fd6a0, removed: 0x7a8794 };
+  // nested actors: a thread stands taller and narrower than a component's cube, a service is a wider crystal
+  const ACTOR_NESTED = { thread: [0.72, 1.0, 0.72], service: [0.95, 0.95, 0.95], timer: [0.85, 0.8, 0.85], clock: [0.85, 0.8, 0.85] };
   const ACTOR_SIZE = { node: [1.35, 1.35, 1.35], service: [1.7, 0.9, 1.5], client: [1.0, 1.0, 1.0], harness: [1.0, 1.0, 1.0], clock: [1.0, 0.5, 1.0] };
   const SYMBOL = {
     node: '▣', client: '◉', service: '◈', component: '⚙', thread: '≋', timer: '⏱', clock: '◷', harness: '⚑',
@@ -252,13 +256,32 @@
     }
 
     const RING_MIN_PX = 3;
+    // The shape says the kind (the table and the n-gon specs are in engine.shapes, renderer-only): a thread a
+    // hexagonal prism, a service an octahedron, a timer a pyramid, a client a triangular prism, node and component
+    // boxes; flat things: a lock a truncated pyramid, a counter a hexagonal tile, a log an octagonal one, a future or
+    // a state a truncated octagonal one. Edges and circuit lines keep their meaning on every shape.
+    const SH = () => root.ExecViz.engine.shapes;
+    const shapeOf = (kind, type) => SH().of(kind, type);
+    // a solid of that shape filling a w x h x d box, centred at the origin
+    function solid(shape, w, h, d) {
+      const r = Math.min(w, d) / 2, s = SH().spec(shape);
+      let g;
+      if (shape === 'octa') { g = new T.OctahedronGeometry(1); g.scale(w / 2, h / 2, d / 2); }
+      else if (!s || shape === 'box') g = new T.BoxGeometry(w, h, d);
+      else { g = new T.CylinderGeometry(s.R * r * s.top, s.R * r, h, s.n); g.rotateY(s.rot); }
+      return g;
+    }
+    // which material of a solid's groups is a side face (the box: its four sides; a prism: its mantle; else all)
+    const sideSlots = (shape, side, none) => (shape === 'box' ? [side, side, none, none, side, side] : shape === 'octa' ? side : [side, none, none]);
+
     function makeBlock(id, type, kind, isTop) {
       const g = new T.Group();
       let size;
       if (kind === 'actor' && isTop) size = ACTOR_SIZE[type] || [1.2, 1.2, 1.2];
-      else if (kind === 'actor') size = [0.8, 0.8, 0.8];
+      else if (kind === 'actor') size = ACTOR_NESTED[type] || [0.8, 0.8, 0.8];
       else size = [0.9, 0.38, 0.9];
-      const geo = new T.BoxGeometry(size[0], size[1], size[2]); // a plain glass cube: its edges are exactly the frame lines
+      const shape = shapeOf(kind, type);
+      const geo = solid(shape, size[0], size[1], size[2]); // the glass hull: its edges are exactly the frame lines
       const glass = new T.Mesh(geo, shared.glass.clone());
       glass.position.y = size[1] / 2;
       glass.material.thickness = Math.min(size[0], size[1], size[2]) * 0.07; // a gentle, coherent offset: more turns the inner cube into odd clipped shapes strength follows the cube size
@@ -283,18 +306,20 @@
         g.userData.pcbTag = 'base';
         const cm = new T.MeshStandardMaterial({ color: 0x0c1c33, map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.25, roughness: 0.85, metalness: 0, envMapIntensity: 0.08, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
         const s = size.map((v) => v * 0.62);
-        core = new T.Mesh(new T.BoxGeometry(s[0], s[1], s[2]), cm);
+        core = new T.Mesh(solid(shape, s[0], s[1], s[2]), cm);
         core.position.y = size[1] / 2;
-        // crisp bright edges of the inner cube
-        const ce = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(s[0] * 1.004, s[1] * 1.004, s[2] * 1.004)), new T.LineBasicMaterial({ color: 0x9ff4ff }));
+        // crisp bright edges of the inner solid
+        const ce = new T.LineSegments(new T.EdgesGeometry(solid(shape, s[0] * 1.004, s[1] * 1.004, s[2] * 1.004)), new T.LineBasicMaterial({ color: 0x9ff4ff }));
         ce.position.y = size[1] / 2;
         g.add(ce);
         g.userData.coreEdges = ce;
       } else {
         const cm = new T.MeshStandardMaterial({ color: 0x0a1a28, emissive: 0x3fb8ff, emissiveIntensity: 0.5, roughness: 0.6, envMapIntensity: 0.08 });
-        core = new T.Mesh(new T.BoxGeometry(size[0] * 0.66, size[1] * 0.4, size[2] * 0.66), cm);
+        core = new T.Mesh(solid(shape, size[0] * 0.66, size[1] * 0.4, size[2] * 0.66), cm);
         core.position.y = size[1] / 2;
-        const sym = new T.Mesh(new T.PlaneGeometry(size[0] * 0.6, size[2] * 0.6), new T.MeshBasicMaterial({ map: symbolTexture(SYMBOL[type] || '?', '#7fc8e6'), transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+        // the kind's square tile on the top face: as large as fits inside it, with a margin
+        const tile = shape === 'box' ? size[0] * 0.6 : 2 * SH().square(SH().top(shape, Math.min(size[0], size[2]) / 2)) * 0.88;
+        const sym = new T.Mesh(new T.PlaneGeometry(tile, tile), new T.MeshBasicMaterial({ map: symbolTexture(SYMBOL[type] || '?', '#7fc8e6'), transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
         sym.rotation.x = -Math.PI / 2; sym.position.y = size[1] + 0.012;
         g.add(sym);
         g.userData.sym = sym;
@@ -309,7 +334,7 @@
       // (violet) or removed (grey) in this run; top and bottom stay clear
       const sideMat = new T.MeshBasicMaterial({ color: TONE.added, transparent: true, opacity: 0, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false });
       const noFace = new T.MeshBasicMaterial({ visible: false });
-      const sides = new T.Mesh(new T.BoxGeometry(size[0] * 1.012, size[1] * 0.98, size[2] * 1.012), [sideMat, sideMat, noFace, noFace, sideMat, sideMat]);
+      const sides = new T.Mesh(solid(shape, size[0] * 1.012, size[1] * 0.98, size[2] * 1.012), sideSlots(shape, sideMat, noFace));
       sides.position.y = size[1] / 2; sides.renderOrder = 2; sides.visible = false;
       g.add(sides);
       g.userData.sides = sides;
@@ -327,7 +352,7 @@
       // a nested block also gets a plain stand-in: one opaque box in the colour of its state, shown while the block is
       // small on screen; the glass, the chip and the symbol appear only when the camera comes close
       if (!isTop) {
-        const sg = new T.BoxGeometry(size[0] * 0.92, size[1] * 0.92, size[2] * 0.92);
+        const sg = solid(shape, size[0] * 0.92, size[1] * 0.92, size[2] * 0.92);
         const simple = new T.Mesh(sg, new T.MeshStandardMaterial({ color: 0x3a8fd0, emissive: 0x3a8fd0, emissiveIntensity: 0.35, roughness: 0.7, metalness: 0, transparent: true }));
         simple.position.y = size[1] * 0.46;
         const se = new T.LineSegments(new T.EdgesGeometry(sg), new T.LineBasicMaterial({ color: 0x9fe6ff, transparent: true }));
@@ -392,6 +417,15 @@
         for (const [x, y] of [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]]) {
           const pad = new T.Mesh(new T.PlaneGeometry(0.2 * k, 0.2 * k), new T.MeshBasicMaterial({ color: 0x7fd8ff }));
           pad.rotation.x = -Math.PI / 2; pad.position.copy(W(x, y, hy + 0.002)); world.add(pad);
+        }
+      }
+      // groups: an actor and its own things, in a thin frame (thinner and dimmer than a node's), no corner pads
+      for (const b of Object.values(L.groups || {})) {
+        const fm = new T.MeshBasicMaterial({ color: 0x5fb6e0, transparent: true, opacity: 0.55 });
+        const fw = 0.022 * Math.max(0.4, b.s), hy = 0.009;
+        for (const [cx, cy, sw, sh] of [[b.x + b.w / 2, b.y, b.w + fw, fw], [b.x + b.w / 2, b.y + b.h, b.w + fw, fw], [b.x, b.y + b.h / 2, fw, b.h], [b.x + b.w, b.y + b.h / 2, fw, b.h]]) {
+          const strip = new T.Mesh(new T.PlaneGeometry(sw, sh), fm);
+          strip.rotation.x = -Math.PI / 2; strip.position.copy(W(cx, cy, hy)); world.add(strip);
         }
       }
       // entities
@@ -488,15 +522,15 @@
       if (r) { world.remove(r.mesh); r.mesh.geometry.dispose(); if (r.mesh.material.map) r.mesh.material.map.dispose(); if (r.glow) { world.remove(r.glow); r.glow.geometry.dispose(); } }
       const curve = kind === 'link' ? arcCurve(a, b, 0.35 + a.distanceTo(b) * 0.06) : arcCurve(a, b);
       const msg = kind !== 'link';
-      const geo = new T.TubeGeometry(curve, 64, msg ? 0.045 : 0.028, 8, false);
+      const geo = new T.TubeGeometry(curve, 64, msg ? 0.045 : 0.036, 8, false);
       const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false });
       if (msg) { mat.map = stripe().clone(); mat.map.needsUpdate = true; mat.map.repeat.set(Math.max(1, Math.round(curve.getLength() * 1.6)), 1); }
       const mesh = new T.Mesh(geo, mat);
       world.add(mesh);
-      // a soft wide glow around a message's path
+      // a soft wide glow around a message's path (a link: a narrower one, so it reads on any background)
       let glow = null;
-      if (msg) {
-        glow = new T.Mesh(new T.TubeGeometry(curve, 48, 0.12, 8, false), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+      {
+        glow = new T.Mesh(new T.TubeGeometry(curve, 48, msg ? 0.12 : 0.085, 8, false), new T.MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
         world.add(glow);
       }
       r = routes[key] = { mesh, glow, curve, sig, seen: 0 };
@@ -540,7 +574,27 @@
       const cls = cl.contains('actor') ? 'actor' : cl.contains('sub') ? 'sub' : cl.contains('lnk') ? 'lnk' : cl.contains('msg') ? 'msg' : cl.contains('hbev') ? 'hbev' : cl.contains('hbstep') ? 'hbstep' : 'obj';
       const fs = (Math.round(LABEL_PX * LABEL_K[cls] * zoom * labelMul * viewK * 2) / 2) + 'px';
       if (div._fs !== fs) { div.style.fontSize = fs; div._fs = fs; }
-      div.style.transform = `translate(-50%, -100%) translate(${((tmp.x + 1) / 2) * r.width}px, ${((1 - tmp.y) / 2) * r.height}px)`;
+      const sx = ((tmp.x + 1) / 2) * r.width, sy = ((1 - tmp.y) / 2) * r.height;
+      div.style.transform = `translate(-50%, -100%) translate(${sx}px, ${sy}px)`;
+      // the box it takes on screen (estimated from its text, no layout read), for labels placed after it
+      const px = parseFloat(fs), w = Math.max(1, (div.textContent || '').length) * px * 0.62;
+      const box = { x0: sx - w / 2, x1: sx + w / 2, y0: sy - px * 1.3, y1: sy };
+      occupied.push(box);
+      return box;
+    }
+    // the labels placed in this frame: a link's label tries a few spots along its link and stays hidden where every
+    // one of them covers a label placed before it (blocks and their states first)
+    const occupied = [];
+    const hits = (b) => occupied.some((o) => o !== b && b.x0 < o.x1 && o.x0 < b.x1 && b.y0 < o.y1 && o.y0 < b.y1);
+    // must: a label that matters (a wait, a link of the step in focus) is shown anyway, at its middle
+    function placeOnCurve(div, curve, show, k, must) {
+      for (const t of [0.5, 0.36, 0.64, 0.24, 0.76]) {
+        const b = place(div, curve.getPoint(t), show, k);
+        if (!b) return;
+        if (!hits(b)) return;
+        occupied.pop();
+      }
+      if (must) place(div, curve.getPoint(0.5), show, k); else div.style.display = 'none';
     }
 
     const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -687,6 +741,7 @@
       time += dt;
       const seen = new Set();
       const pos = {};
+      occupied.length = 0;
       for (const e of fr.ents) {
         const g = objs[e.id];
         if (!g) continue;
@@ -711,7 +766,7 @@
         const col = new T.Color(dtag ? TONE[dtag] : toneHex);
         const sideTag = e.diff && stateful ? e.diff : null;
         u.sides.visible = !!sideTag;
-        if (sideTag) { u.sides.material[0].color.set(TONE[sideTag]); u.sides.material[0].opacity = (sideTag === 'removed' ? 0.3 : 0.38) * e.alpha; }
+        if (sideTag) { const sm = [].concat(u.sides.material)[0]; sm.color.set(TONE[sideTag]); sm.opacity = (sideTag === 'removed' ? 0.3 : 0.38) * e.alpha; }
         if (u.pcb) {
           const want = dtag || 'base';
           if (u.pcbTag !== want) { u.pcbTag = want; const tx = u.pcb(want); u.core.material.map = u.core.material.emissiveMap = tx; u.core.material.needsUpdate = true; }
@@ -810,18 +865,24 @@
 
       // links
       for (const r of Object.values(routes)) r.seen = 0;
-      for (const l of fr.links) {
+      // the links of the step in focus and the waits take the free spots for their labels first
+      const rank = (l) => (l.hot ? 0 : 2) + (l.type === 'waits' ? 0 : 1);
+      for (const l of fr.links.slice().sort((x, y) => rank(x) - rank(y))) {
         if (!pos[l.from] || !pos[l.to]) continue;
         const warn = l.type === 'waits';
-        const r = routeFor('L:' + l.id, pos[l.from], pos[l.to], warn ? TONE.warn : 0x4fc4ff, 'link');
+        // every link is plainly visible, in a saturated colour of its kind (a run's own link: violet);
+        // a message in flight stays the brightest thing (wider glow, running stripe)
+        const lc = l.diff ? TONE[l.diff] : LINK_COL[l.type] || LINK_COL.refers;
+        const r = routeFor('L:' + l.id, pos[l.from], pos[l.to], lc, 'link');
         r.seen = 1;
-        r.mesh.material.color.set(l.diff ? TONE[l.diff] : warn ? TONE.warn : 0x4fc4ff);
-        r.mesh.material.opacity = l.ghost ? GHOST_RING : l.alpha * (warn ? 0.4 + 0.25 * Math.sin(time * 6) : 0.5) * (l.hot || l.diff ? 1 : 0.7);
+        r.mesh.material.color.set(lc);
+        r.mesh.material.opacity = l.alpha * (warn ? 0.85 + 0.15 * Math.sin(time * 6) : l.hot ? 1 : 0.85);
+        if (r.glow) { r.glow.material.color.set(lc); r.glow.material.opacity = l.alpha * (l.hot || warn ? 0.14 : 0.09); }
         const div = labels['L:' + l.id] || label('L:' + l.id, warn ? 'lnk warn' : 'lnk');
         div.classList.toggle('df-added', l.diff === 'added'); div.classList.toggle('df-added2', l.diff === 'added2'); div.classList.toggle('df-removed', l.diff === 'removed');
         div.textContent = l.type + (l.label ? ': ' + l.label : '');
         div.style.opacity = l.ghost ? GHOST_LABEL : l.alpha;
-        place(div, r.curve.getPoint(0.5), l.alpha > 0.05, Math.min(objs[l.from] ? objs[l.from].scale.x : 1, objs[l.to] ? objs[l.to].scale.x : 1));
+        placeOnCurve(div, r.curve, l.alpha > 0.05, Math.min(objs[l.from] ? objs[l.from].scale.x : 1, objs[l.to] ? objs[l.to].scale.x : 1), warn || l.hot);
       }
       // messages
       let mi = 0;

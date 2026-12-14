@@ -265,7 +265,7 @@
     // order), an event per op on the lane of the actor it happens in, edges: program order, message send -> receipt,
     // lock release -> next acquire, future completion -> wake, and explicit "after"
     const hb = { lanes: [], events: [], edges: [], names: {} };
-    const lastOnLane = {}, lastRelease = {}, completedBy = {}, sentEv = {};
+    const lastOnLane = {}, lastRelease = {}, completedBy = {}, sentEv = {}, changedBy = {};
     const addEdge = (from, to, type, label) => { if (from != null && to != null && from !== to) hb.edges.push({ from, to, type, label: label || '' }); };
 
     sc.steps.forEach((step, si) => {
@@ -404,7 +404,10 @@
           case 'wait': main = newEvent(laneOf(op.by), text, { kind: 'wait' }); break;
           case 'wake': {
             main = newEvent(laneOf(op.by), text, { kind: 'wake' });
-            const c = completedBy[op.on] != null ? completedBy[op.on] : lastRelease[op.on];
+            // woken by what it waited on: a future's completion, a lock's release, else the last change of that
+            // thing by another actor (a slot freed in a full queue, a flag set)
+            let c = completedBy[op.on] != null ? completedBy[op.on] : lastRelease[op.on];
+            if (c == null && changedBy[op.on] != null && hb.events[changedBy[op.on]].lane !== hb.events[main].lane) c = changedBy[op.on];
             if (c != null) addEdge(c, main, 'sync', 'completes → wakes');
             break;
           }
@@ -415,6 +418,7 @@
           default: main = newEvent(L0(op.id), text, { kind: op.op });
         }
         if (main == null) return;
+        if (op.id !== undefined && op.op !== 'send' && op.op !== 'deliver') changedBy[op.id] = main;
         if (op.ev !== undefined) {
           if (typeof op.ev !== 'string' || !op.ev) err(ow, '"ev" must be a non-empty string');
           else if (hb.names[op.ev] != null) err(ow, `event name "${op.ev}" is used twice`);
@@ -963,7 +967,17 @@
           if (id.startsWith('link:')) { const lid = id.slice(5); if (!out.links[lid]) out.links[lid] = { of: models[o], tag: markTag(o) }; continue; }
           if (out.ents[id]) continue;
           const k = lastAlive(models[o], id);
-          if (k >= 0) out.ents[id] = { of: models[o], k, tag: markTag(o) };
+          if (k < 0) continue;
+          // shown from the step of this run that stands in the row where the other run creates it
+          let fa = 0;
+          while (fa < models[o].snaps.length && !(models[o].snaps[fa].ents[id] && models[o].snaps[fa].ents[id].alive)) fa++;
+          let from = -1;
+          if (fa > 0) {
+            const ri = rows.findIndex((r) => r.runs[o] === fa - 1);
+            from = models[run].steps.length;
+            for (let r = Math.max(0, ri); r < rows.length; r++) if (rows[r].runs[run] >= 0) { from = rows[r].runs[run]; break; }
+          }
+          out.ents[id] = { of: models[o], k, tag: markTag(o), from };
         }
       }
       return out;

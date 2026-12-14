@@ -12,7 +12,7 @@
   const S = 64; // px per layout unit
   const PAD = 40; // px around the layout
   const GHOST_MARK = 0.8;   // a change: the opacity of the other run's outlines (its bodies are dimmed)
-  const COLORS = { neutral: '#7fb6d9', ok: '#4fd8ff', good: '#46e08c', progress: '#ffe04a', warn: '#ffb547', bad: '#ff4d5e', link: '#3aa8e6', bg: '#080c11', added: '#b46cff', added2: '#2fd6a0', removed: '#7a8794' };
+  const COLORS = { neutral: '#7fb6d9', ok: '#4fd8ff', good: '#46e08c', progress: '#ffe04a', warn: '#ffb547', bad: '#ff4d5e', link: '#5cb0ff', bg: '#080c11', added: '#b46cff', added2: '#2fd6a0', removed: '#7a8794' };
   const ICON = {
     node: '▣', client: '◉', service: '◈', component: '⚙', thread: '≋', timer: '⏱', clock: '◷', harness: '⚑',
     transaction: 'T', lock: '🔒', record: '▤', replica: '◫', log: '≡', snapshot: '⎘', future: '◌',
@@ -134,9 +134,35 @@
     for (const t of L.tops) { if (entById[t] && L.blocks[t]) frame(entById[t], L.blocks[t], 1); }
     const nestedFrames = fr.ents.filter((e) => e.frame).sort((a, b) => a.frame.depth - b.frame.depth);
     for (const e of nestedFrames) frame(e, e.frame, e.frame.s);
+    // groups: an actor and its own things, in a thin frame
+    for (const [gid, b] of Object.entries(L.groups || {})) {
+      const g = entById[gid];
+      if (!g || g.alpha < 0.05) continue;
+      out.push(`<rect data-group="${esc(gid)}" x="${f(X(b.x))}" y="${f(Y(b.y))}" width="${f(b.w * S)}" height="${f(b.h * S)}" rx="6" fill="none" stroke="#5fb6e0" stroke-width="1" stroke-opacity="${f(0.6 * g.alpha)}"/>`);
+    }
 
     // inner entities (child actors and objects), each at the scale of the frame it sits in
     const BW = L.CELL * S - 10, BH = L.CELL * S - 14;
+    // the outline says the kind, angular like the 3D solids (the same table as engine.shapes): a thread a hexagon, a
+    // service an octagon, a timer a house-shaped pentagon, a client an arrow; a lock a trapezoid, a counter a hexagon,
+    // a log an octagon, a future or a state a truncated octagon (an octagon with its top face drawn inside)
+    const SHAPE2 = {
+      actor: { thread: 'hex', service: 'octa', timer: 'pyr', clock: 'pyr', client: 'tri', harness: 'tri' },
+      object: { lock: 'frustum', counter: 'hex', log: 'oct', storage: 'oct', snapshot: 'oct', future: 'octf', state: 'octf' },
+    };
+    const outline = (e, x, y, w, h) => {
+      const sh = SHAPE2[e.kind === 'actor' ? 'actor' : 'object'][e.type] || 'box';
+      const P = (pts) => 'M' + pts.map(([px, py]) => `${f(px)},${f(py)}`).join('L') + 'Z';
+      const c = Math.min(w, h);
+      switch (sh) {
+        case 'hex': return P([[x + c * 0.1, y], [x + w - c * 0.1, y], [x + w + c * 0.06, y + h / 2], [x + w - c * 0.1, y + h], [x + c * 0.1, y + h], [x - c * 0.06, y + h / 2]]);
+        case 'oct': case 'octa': case 'octf': { const k = c * 0.18; return P([[x + k, y], [x + w - k, y], [x + w, y + k], [x + w, y + h - k], [x + w - k, y + h], [x + k, y + h], [x, y + h - k], [x, y + k]]); }
+        case 'pyr': return P([[x, y + c * 0.22], [x + w / 2, y], [x + w, y + c * 0.22], [x + w, y + h], [x, y + h]]);
+        case 'tri': return P([[x, y], [x + w - c * 0.22, y], [x + w, y + h / 2], [x + w - c * 0.22, y + h], [x, y + h]]);
+        case 'frustum': return P([[x + c * 0.1, y], [x + w - c * 0.1, y], [x + w, y + h], [x, y + h]]);
+        default: return P([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+      }
+    };
     for (const e of fr.ents) {
       if (e.top || e.frame) continue;
       const s = e.s || 1;
@@ -151,13 +177,14 @@
       out.push(`<g data-id="${esc(e.id)}" opacity="${f(e.alpha)}" transform="${itr}">`);
       if (!legible(s)) {
         // too small to read: a plain box in the colour of its state, no icon, text or effects (details come with zoom)
-        out.push(`<rect data-lod="1" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${actor ? 3 : 7}" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="${f(2 + e.pulse * 2)}"/>`);
+        out.push(`<path data-lod="1" d="${outline(e, x, y, w, h)}" stroke-linejoin="round" fill="${col}" fill-opacity="0.22" stroke="${col}" stroke-width="${f(2 + e.pulse * 2)}"/>`);
         if (!e.ghost) out.push(dmark(e.diff, x, y, w, h, actor ? 3 : 7, 1));
         out.push('</g>');
         if (e.ghost) ghostMark(e, itr, x, y, w, h, actor ? 3 : 7, x + w - 6, y - 7, 1.3);
         continue;
       }
-      out.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" rx="${actor ? 3 : 7}" fill="${ft ? TINT_FILL[ft] : e.violated ? '#2a0e14' : e.succeeded ? '#0c2618' : actor ? '#0f2030' : '#0c1a26'}" stroke="${col}" stroke-width="${f(1 + (e.hot || dt ? 1 : 0) + e.pulse * 2)}"${actor ? ' stroke-dasharray="3 2"' : ''}${glow ? ' filter="url(#xv-glow)"' : ''}/>`);
+      out.push(`<path data-shape="1" d="${outline(e, x, y, w, h)}" stroke-linejoin="round" fill="${ft ? TINT_FILL[ft] : e.violated ? '#2a0e14' : e.succeeded ? '#0c2618' : actor ? '#0f2030' : '#0c1a26'}" stroke="${col}" stroke-width="${f(1 + (e.hot || dt ? 1 : 0) + e.pulse * 2)}"${actor ? ' stroke-dasharray="3 2"' : ''}${glow ? ' filter="url(#xv-glow)"' : ''}/>`);
+      if (SHAPE2.object[e.type] === 'octf' && !actor) out.push(`<path d="${outline(e, x + 5, y + 5, w - 10, h - 10)}" fill="none" stroke="${col}" stroke-width="0.8" stroke-opacity="0.45"/>`);   // the truncated top
       if (legible(s)) {
         // the whole name (two lines when long), the type, the state: shrunk to fit the box, never spilling out
         const nl = twoLines(e.name, w - 26, 14, 10);
@@ -226,16 +253,26 @@
       const ldash = warn || l.diff === 'removed';
       out.push(`<g data-link="${esc(l.id)}"${l.diff ? ` data-diff="${l.diff}"` : ''}>`);
       out.push(`<path d="M${f(a.x)},${f(a.y)}Q${f(c.cx)},${f(c.cy)} ${f(b.x)},${f(b.y)}" fill="none" stroke="#080c11" stroke-width="${f((l.hot ? 5 : 4) * ls)}" opacity="${f(l.alpha * 0.8)}"/>`);
-      out.push(`<path d="M${f(a.x)},${f(a.y)}Q${f(c.cx)},${f(c.cy)} ${f(b.x)},${f(b.y)}" fill="none" stroke="${lc}" stroke-width="${f((l.hot || l.diff ? 2.2 : 1.4) * ls)}" opacity="${f(l.ghost ? GHOST_MARK : l.alpha * 0.9)}"${ldash ? ` stroke-dasharray="${f(5 * ls)} ${f(4 * ls)}"` : ''} marker-end="url(#xv-${lm})"/>`);
+      out.push(`<path d="M${f(a.x)},${f(a.y)}Q${f(c.cx)},${f(c.cy)} ${f(b.x)},${f(b.y)}" fill="none" stroke="${lc}" stroke-width="${f((l.hot || l.diff ? 2.8 : 2.2) * ls)}" opacity="${f(l.alpha)}"${ldash ? ` stroke-dasharray="${f(5 * ls)} ${f(4 * ls)}"` : ''} marker-end="url(#xv-${lm})"/>`);
       out.push('</g>');
     }
 
     // link labels on top of the boxes, outlined, so a short link between neighbours stays readable
     const halo = (k) => ` stroke="#080c11" stroke-width="${f(4 * k)}" stroke-linejoin="round" paint-order="stroke"`;
-    for (const [l, { a, b, c, ls }] of paths) {
+    // a label tries a few spots along its link and is left out where all of them cover a label already placed
+    const taken = [];
+    const rank = ([l]) => (l.hot ? 0 : 2) + (l.type === 'waits' ? 0 : 1);
+    for (const [l, { a, b, c, ls }] of [...paths].sort((x, y) => rank(x) - rank(y))) {
       if (!legible(ls)) continue;
       const warn = l.type === 'waits';
-      const m = onCurve(a.x, a.y, c, b.x, b.y, 0.5);
+      const txt = l.type + (l.label ? ': ' + trunc(l.label, 22) : ''), lw = txt.length * 13 * ls * 0.6, lh = 15 * ls;
+      let m = null;
+      for (const tt of [0.5, 0.36, 0.64, 0.24, 0.76]) {
+        const q = onCurve(a.x, a.y, c, b.x, b.y, tt), r = { x0: q.x - lw / 2, x1: q.x + lw / 2, y0: q.y - 4 * ls - lh, y1: q.y - 4 * ls };
+        if (!taken.some((o) => r.x0 < o.x1 && o.x0 < r.x1 && r.y0 < o.y1 && o.y0 < r.y1)) { m = q; taken.push(r); break; }
+      }
+      if (!m && !(warn || l.hot)) continue;   // a wait or a link of the step in focus is shown anyway
+      if (!m) m = onCurve(a.x, a.y, c, b.x, b.y, 0.5);
       out.push(`<text data-link-label="${esc(l.id)}" x="${f(m.x)}" y="${f(m.y - 4 * ls)}" text-anchor="middle" fill="${l.diff ? COLORS[l.diff] : warn ? COLORS.warn : COLORS.link}" font-size="${f(13 * ls)}" opacity="${f(l.ghost ? GHOST_MARK : l.alpha)}"${halo(ls)}>${esc(l.type)}${l.label ? ': ' + esc(trunc(l.label, 22)) : ''}</text>`);
     }
 

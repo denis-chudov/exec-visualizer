@@ -54,11 +54,154 @@ test('2D: zooms its viewBox onto the frame, draws nested frames scaled, or the w
   const svg = renderSVG(m, L, fr);
   const vb = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
   const W = L.bounds.w * 64 + 80;
-  assert.ok(vb[2] < W / 2, 'zoomed in');
+  assert.ok(vb[2] < W * 0.7, 'zoomed in');   // the view keeps the scene's proportions: a wide, low scene zooms less
   assert.match(svg, /data-id="eng" data-sub="1"[^>]*scale\(0\.42\)/);
   const whole = renderSVG(m, L, fr, { zoom: false }).match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
   assert.equal(whole[2], Math.round(W * 10) / 10);
   // by hand
   const hand = renderSVG(m, L, fr, { viewBox: { x: 10, y: 20, w: 300, h: 200 } });
   assert.match(hand, /viewBox="10 20 300 200"/);
+});
+
+test('grouping: an actor with what is at it or only it uses, in a thin frame; shared things in a row of their own', () => {
+  const sc = {
+    dsl: 'execviz/1', id: 'G-1', kind: 'normal', title: 't', initial: 'A — node.',
+    actors: [{ id: 'A', type: 'node', name: 'A' }, { id: 'c', type: 'component', name: 'c', in: 'A' },
+      { id: 't1', type: 'thread', name: 't1', in: 'A' }, { id: 't2', type: 'thread', name: 't2', in: 'A' }],
+    objects: [{ id: 'own', type: 'counter', name: 'own', at: 't2' }, { id: 'buf', type: 'state', name: 'buf', at: 'A' },
+      { id: 'log', type: 'log', name: 'log', at: 'A' }],
+    links: [{ type: 'refers', from: 't1', to: 'buf' }, { type: 'refers', from: 't1', to: 'log' }, { type: 'refers', from: 't2', to: 'log' }],
+    steps: [{ text: 'x', result: true, ops: [{ op: 'success', text: 'ok', at: 'own' }] }],
+  };
+  const r = dsl.compile(sc); assert.deepEqual(r.errors, []);
+  const L = engine.layout(r.model);
+  assert.deepEqual(Object.keys(L.groups).sort(), ['t1', 't2']);           // c has nothing of its own: no frame
+  const P = (id) => L.slotPos[id + '@A'];
+  const inside = (id, g) => { const b = L.groups[g]; return P(id).x > b.x && P(id).x < b.x + b.w && P(id).y > b.y && P(id).y < b.y + b.h; };
+  assert.ok(inside('t1', 't1') && inside('buf', 't1'), 'buf is used by t1 only');
+  assert.ok(inside('t2', 't2') && inside('own', 't2'), 'own is at t2');
+  assert.ok(!inside('log', 't1') && !inside('log', 't2'), 'log is shared');
+  assert.ok(P('log').y > Math.max(P('own').y, P('buf').y), 'shared things below the groups');
+  assert.ok(P('c').x < P('t1').x || P('c').y < P('t1').y, 'a component before the threads');
+});
+
+test('the other run: its links and messages, and links to dimmed entities, are not drawn', () => {
+  const sc = {
+    dsl: 'execviz/1', id: 'G-2', kind: 'bug', title: 't', initial: 'A — node.',
+    baseline: { name: 'b' }, alternatives: [{ id: 'fix', name: 'f', kind: 'normal' }],
+    actors: [{ id: 'A', type: 'node', name: 'A' }, { id: 't', type: 'thread', name: 't', in: 'A' }],
+    objects: [{ id: 'x', type: 'state', name: 'x', at: 'A' }],
+    steps: [
+      { baseline: { text: 'a', ops: [{ op: 'set', id: 'x', state: 's' }] },
+        fix: { text: 'b', ops: [{ op: 'create', id: 'q', type: 'state', name: 'q', at: 't' }, { op: 'link', type: 'refers', from: 't', to: 'q', id: 'tq' }] } },
+      { baseline: { text: 'c', result: true, ops: [{ op: 'violation', text: 'v', at: 'x' }] },
+        fix: { text: 'd', result: true, ops: [{ op: 'success', text: 's', at: 'q' }] } },
+    ],
+  };
+  const r = dsl.compile(sc); assert.deepEqual(r.errors, []);
+  const base = r.model.alt.models.baseline, fix = r.model.alt.models.fix;
+  const L = engine.layout(r.model);
+  const fb = engine.frameAt(base, L, 2), ff = engine.frameAt(fix, L, 2);
+  assert.ok(fb.ents.some((e) => e.id === 'q' && e.ghost), 'q is shown dimmed in the baseline');
+  assert.ok(!fb.links.some((l) => l.id === 'tq'), 'but not its link');
+  assert.ok(ff.links.some((l) => l.id === 'tq'), 'the fix draws it');
+});
+
+test('shapes: the kind\'s square tile fits inside the top face of every flat shape, with a margin', () => {
+  const S = engine.shapes, r = 0.45;
+  const flat = ['lock', 'counter', 'log', 'storage', 'snapshot', 'future', 'state', 'record', 'value', 'transaction'];
+  for (const type of flat) {
+    const shape = S.of('object', type), top = shape === 'box' ? [[-r, -r], [r, -r], [r, r], [-r, r]] : S.top(shape, r);
+    const half = S.square(top);
+    const tile = shape === 'box' ? r * 2 * 0.6 / 2 : half * 0.88;   // the 3D renderer's tile (half its side)
+    assert.ok(tile <= half * 0.9 + 1e-9, `${type}: tile within the top face`);
+    assert.ok(tile >= r * 0.45, `${type} (${shape}): the tile is not tiny (${tile.toFixed(3)} of ${r})`);
+    // every corner of the tile strictly inside the polygon
+    for (const [x, z] of [[tile, tile], [-tile, tile], [tile, -tile], [-tile, -tile]]) {
+      let sign = 0;
+      for (let i = 0; i < top.length; i++) {
+        const [ax, az] = top[i], [bx, bz] = top[(i + 1) % top.length];
+        const c = Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
+        if (!sign) sign = c; else assert.equal(c, sign, `${type}: corner ${x.toFixed(2)},${z.toFixed(2)} outside`);
+      }
+    }
+  }
+  // no round shapes, and kinds that differ look different
+  assert.notEqual(S.of('actor', 'thread'), S.of('actor', 'component'));
+  assert.equal(new Set(['lock', 'counter', 'log', 'state'].map((t) => S.of('object', t))).size, 4);
+});
+
+test('grouping: each kind of actor is a band of its own; kinds never share a row', () => {
+  const actors = [{ id: 'A', type: 'node', name: 'A' }];
+  const kinds = ['thread', 'component', 'thread', 'service', 'thread', 'component', 'timer'];
+  kinds.forEach((k, i) => actors.push({ id: 'a' + i, type: k, name: 'a' + i, in: 'A' }));
+  const sc = { dsl: 'execviz/1', id: 'G-3', kind: 'normal', title: 't', initial: 'A — node.', actors,
+    objects: [{ id: 'o', type: 'state', name: 'o', at: 'a0' }],
+    steps: [{ text: 'x', result: true, ops: [{ op: 'success', text: 'ok', at: 'o' }] }] };
+  const r = dsl.compile(sc); assert.deepEqual(r.errors, []);
+  const L = engine.layout(r.model);
+  const rows = {};
+  kinds.forEach((k, i) => { const y = L.slotPos['a' + i + '@A'].y.toFixed(2); (rows[y] = rows[y] || new Set()).add(k); });
+  for (const [y, ks] of Object.entries(rows)) assert.equal(ks.size, 1, `row ${y}: ${[...ks]}`);
+  const yOf = (k) => Math.min(...kinds.map((kk, i) => (kk === k ? L.slotPos['a' + i + '@A'].y : Infinity)));
+  assert.ok(yOf('component') < yOf('thread'), 'components before threads');
+});
+
+test('layout: the most compact shape; frames flat or standing; kinds well apart; the same every time', () => {
+  const { m, L } = load('grouping.json');
+  const P = (id) => L.slotPos[id + '@A'];
+  // the components lie flat in one row, the three threads stand (the actor above its thing), side by side
+  assert.equal(P('g1').y, P('lk').y); assert.ok(P('lk').x > P('g1').x);
+  assert.equal(P('g1').y, P('g2').y);
+  for (const [a, o] of [['rpc', 'buf'], ['S', 'ringS']]) { assert.equal(P(a).x, P(o).x); assert.ok(P(o).y > P(a).y, `${o} below ${a}`); }
+  assert.equal(P('rpc').y, P('ap').y); assert.equal(P('ap').y, P('S').y);
+  // more compact than every frame lying flat in a row of three (11.3 x 8.7 before)
+  assert.ok(L.blocks.A.w * L.blocks.A.h < 0.9 * 11.3 * 8.7, `area ${L.blocks.A.w * L.blocks.A.h}`);
+  // the gap between the components' band and the threads' band is wider than between two frames of a band
+  const G = L.groups;
+  const inBand = G.g2.x - (G.g1.x + G.g1.w), between = G.rpc.y - (G.g1.y + G.g1.h);
+  assert.ok(between > 2.5 * inBand, `${between} vs ${inBand}`);
+  // deterministic
+  assert.deepEqual(engine.layout(m).slotPos, L.slotPos);
+});
+
+test('happens-before: a wake is caused by the last change of what it waited on, made by another actor', () => {
+  const { m } = load('grouping.json');
+  const hb = m.alt.models.after.hb, lane = (i) => hb.events[i].lane;
+  const cross = hb.edges.filter((e) => e.type !== 'po').map((e) => `${lane(e.from)}>${lane(e.to)}:${e.type}`);
+  assert.ok(cross.includes('ap>rpc:sync'), 'apply frees ring F, raft RPC wakes: ' + cross);
+  assert.ok(cross.includes('S>ap:sync'), 'release -> acquire');
+  assert.ok(cross.includes('K>rpc:msg'));
+});
+
+test('ownership frames never overlap each other, in every scenario', () => {
+  const fs = require('fs');
+  const files = fs.readdirSync(path.join(__dirname, 'fixtures')).map((f) => path.join(__dirname, 'fixtures', f));
+  const sd = path.join(__dirname, '..', 'scenarios');
+  if (fs.existsSync(sd)) fs.readdirSync(sd).filter((f) => f.endsWith('.json') && !f.endsWith('.src.json')).forEach((f) => files.push(path.join(sd, f)));
+  for (const f of files) {
+    let r; try { r = dsl.compile(JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { continue; }
+    if (r.errors.length) continue;
+    const G = Object.entries(engine.layout(r.model).groups);
+    for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) {
+      const [ia, a] = G[i], [ib, b] = G[j];
+      if (a.parent !== b.parent) continue;
+      const cross = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      assert.ok(!cross, `${path.basename(f)}: frames ${ia} and ${ib} overlap`);
+    }
+  }
+});
+
+test('timeline: a link there from the start shows up with its first step; the other run\'s things when that run makes them', () => {
+  const { m, L } = load('grouping.json');
+  const base = m.alt.models.baseline;
+  const at = (pos) => engine.frameAt(base, L, pos);
+  assert.equal(at(0).links.filter((l) => l.alpha > 0.01).length, 0, 'nothing linked before step 1');
+  const own = (fr) => fr.links.find((l) => l.from === 'rpc' && l.to === 'buf');
+  assert.ok(own(at(0.6)) && own(at(0.6)).alpha > 0.5, 'rpc owns its buffer from step 1');
+  assert.ok(!at(0.6).links.some((l) => l.from === 'ap' && l.to === 'rf'), 'apply drains ring F only from step 3');
+  assert.ok(at(2.6).links.some((l) => l.from === 'ap' && l.to === 'rf'));
+  // the apply queue is made in the 5th step of "after": in the baseline it is not there before that step
+  assert.ok(!at(3.6).ents.some((e) => e.id === 'aq'), 'no ghost before the step');
+  assert.ok(at(4.8).ents.some((e) => e.id === 'aq' && e.ghost));
 });

@@ -55,7 +55,8 @@ The DSL contains only **types**. Every concrete name (node A, job j1, "mutex M",
   ops: one lane per actor (an actor runs its events in order: model threads/components as actors where
   concurrency matters), an event per op on the lane of the actor doing it (`"by"` names the doer when it is not
   where the entity lives), and edges for message send → receipt, lock `release` → next `acquire`, `complete` of a
-  future → `wake` on it, and explicit `"after": "<event>"` (a continuation, callback, barrier, a read that saw a write).
+  future → `wake` on it (or, for anything else waited on, its last change by another actor → `wake`: give that
+  change its `"by"`), and explicit `"after": "<event>"` (a continuation, callback, barrier, a read that saw a write).
   Name the events that matter with `"ev"` (messages are also `send:<id>` / `recv:<id>`) and list top-level
   `"claims"`: `{"id": "C1", "text": "...", "before": [a, b]}` (a path of edges leads from a to b) or
   `"concurrent": [a, b]` (nothing orders them). A proof must have claims, every one must hold (a failing one is an
@@ -66,6 +67,10 @@ The DSL contains only **types**. Every concrete name (node A, job j1, "mutex M",
   Actors nest to any depth (`"in": "eng"` where `eng` is itself `"in": "A"`). A nested actor that holds other actors
   or 4+ entities is drawn as its own smaller frame, and the player zooms onto it on the steps that happen inside it:
   model the real structure (node → engine → pool → thread) and the detail levels follow; never add zoom hints.
+  Inside a frame the player groups by itself: each actor with what is placed `at` it and what only it uses (by the
+  links of the steps) in a thin frame, actors of one type side by side, and what several actors share in a row of its
+  own. So put a thing `at` its owner (a thread's own buffer at the thread) and a shared one at the node; give every
+  actor and object its real `type`: the type decides how it looks.
 
 ## Types
 
@@ -142,6 +147,7 @@ Relations (`link.type`): `holds`, `waits`, `depends`, `replicates`, `member`, `s
 
 1. List actors: every node, client, test and every component/thread the steps name as doing something.
 2. List objects that exist before step 1 (`objects`) — everything else is `create`d in the step it appears.
+   Links in `links` hold from the start but are drawn from the first step that touches one of their ends.
 3. Translate each step into ops. Prefer the ops with meaning (`acquire`, `wait`, `timeout`, `crash`) over `set`.
 4. Bug (`"kind": "bug"`): put `violation` on the entities that show the bug (the lock that stays held, the future
    that never completes). Normal run (`"kind": "normal"`): put `success` on what the run achieves (the committed

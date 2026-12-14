@@ -978,6 +978,8 @@
     syncVoice();
     // a still scene is not drawn again: only while playing, while something moves (the view flying back, the
     // background changing colour) and for a couple of frames after a change (the camera moved by hand, a resize)
+    // a pause (by the user, at a stop point, at the end) is a change too: the ▶ button and the time must show it
+    if (st.playing !== st.wasPlaying) { st.wasPlaying = st.playing; st.redraw = Math.max(st.redraw || 0, 1); }
     if (st.playing || st.v2anim || tinting() || st.redraw > 0 || (st.mode === '3d' && st.view3d && st.view3d.busy())) {
       draw(dt);
       if (st.redraw > 0) st.redraw--;
