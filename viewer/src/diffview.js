@@ -220,6 +220,19 @@
       L.appendChild(s); charW = s.getBoundingClientRect().width / 40 || 7.2; s.remove();
       return charW;
     }
+    /** Characters [from, from + len) of an element's text: their left and right edge in the scrolled content of box. */
+    function spanOf(el, from, len, box) {
+      if (typeof document.createRange !== 'function') return null;
+      const walk = document.createTreeWalker(el, 4 /* text */), nodes = [];
+      for (let n; (n = walk.nextNode());) nodes.push(n);
+      const at = locate(nodes.map((n) => n.nodeValue.length), from, len);
+      if (!at) return null;
+      const r = document.createRange();
+      r.setStart(nodes[at[0]], at[1]); r.setEnd(nodes[at[2]], at[3]);
+      const a = r.getBoundingClientRect(), o = box.getBoundingClientRect();
+      if (!a.width) return null;
+      return { x0: a.left - o.left + box.scrollLeft, x1: a.right - o.left + box.scrollLeft };
+    }
     /** Light the call: the text on line tr.line (its side), drawn over the code of that row. Returns the row. */
     function blink(tr, ms) {
       const i = fileIndex(tr.file);
@@ -240,12 +253,15 @@
       const b = document.createElement('div');
       b.className = 'dv-blink';
       if (ms) b.style.animationDuration = ms + 'ms';
-      b.style.left = (code.offsetLeft + col * charWidth() - 2) + 'px';
+      // where the text is drawn, as the browser lays it out (tabs, syntax spans, any font size), not counted in chars
+      const span = spanOf(code, col, tr.text.length, sideEl);
+      const x0 = span ? span.x0 : code.offsetLeft + col * charWidth(), x1 = span ? span.x1 : x0 + tr.text.length * charWidth();
+      b.style.left = (x0 - 2) + 'px';
       b.style.top = (row.offsetTop) + 'px';
-      b.style.width = (tr.text.length * charWidth() + 4) + 'px';
+      b.style.width = (x1 - x0 + 4) + 'px';
       sideEl.appendChild(b);
       // across, too: the call must be in view (past the line numbers), both sides follow
-      const x0 = code.offsetLeft + col * charWidth(), x1 = x0 + tr.text.length * charWidth(), gutter = code.offsetLeft;
+      const gutter = code.offsetLeft;
       // (as little as needed: the start of the line stays in view when the call fits)
       const room = sideEl.clientWidth - gutter - 24;
       if (x0 - gutter < sideEl.scrollLeft || x1 > sideEl.scrollLeft + sideEl.clientWidth - 24) sideEl.scrollLeft = x1 - x0 <= room ? Math.max(0, x1 - sideEl.clientWidth + 24) : Math.max(0, x0 - gutter - 8);
@@ -328,5 +344,18 @@
     return { setSource, show, nav, setFont, get font() { return font; }, setRun, message, open, transition, cancel, get busy() { return timers.length > 0 && !!(blinkEl || ringEl || raf || tabs.querySelector('.dv-tab.next')); }, get file() { return src && cur >= 0 ? src.files[cur].path : null; } };
   }
 
-  return { create, prepare };
+  /** Characters [from, from + len) of a text split in pieces (the text nodes of a line: syntax and word-diff spans)
+   * of these lengths: [start piece, offset in it, end piece, offset in it], or null when it runs past the end. */
+  function locate(lengths, from, len) {
+    let at = 0, s = -1, so = 0;
+    for (let i = 0; i < lengths.length; i++) {
+      const L = lengths[i];
+      if (s < 0 && from < at + L) { s = i; so = from - at; }
+      if (s >= 0 && from + len <= at + L) return [s, so, i, from + len - at];
+      at += L;
+    }
+    return null;
+  }
+
+  return { create, prepare, locate };
 });
