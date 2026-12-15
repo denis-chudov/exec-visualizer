@@ -223,3 +223,20 @@ test('layout: a band with frames frames every actor of it, all alike, in one row
   const L2 = engine.layout(r.model), ys = new Set(['rpc', 'S', 'F', 'P', 'x0', 'x1', 'x2'].map((t) => L2.slotPos[t + '@N'].y.toFixed(3)));
   assert.equal(ys.size, 2);
 });
+
+test('layout: frames and bands do not depend on threads: services, timers, components, nodes in a cluster', () => {
+  const { L } = load('nothreads.json');
+  assert.deepEqual(Object.keys(L.subs).sort(), ['n1', 'n2'], 'nodes inside the cluster are frames of their own');
+  const P = (id, c) => L.slotPos[id + '@' + c];
+  // services with things of their own: frames, of one size in a band, in one row
+  for (const s of ['api1', 'wal1', 'api2', 'wal2', 'tm1', 'tm2']) assert.ok(L.groups[s], s + ' has a frame');
+  assert.equal(L.groups.api1.w.toFixed(3) + 'x' + L.groups.api1.h.toFixed(3), L.groups.wal1.w.toFixed(3) + 'x' + L.groups.wal1.h.toFixed(3));
+  assert.equal(P('api1', 'n1').y, P('wal1', 'n1').y);
+  // a band of its own per kind: services, then the component, the timer, the client
+  const y = (id) => P(id, 'n1').y;
+  assert.ok(y('api1') < y('cmp1') && y('cmp1') < y('tm1') && y('tm1') < y('cl1'), 'kind by kind');
+  // things placed in a thing (segments in a log) stand right after it, inside its owner's frame
+  assert.ok(P('wal1', 'n1').x === P('log1', 'n1').x && y('log1') < y('seg1') && y('seg1') < y('seg2'));
+  // the shared store: in the cluster, below the nodes
+  assert.ok(P('db', 'C') && P('db', 'C').y > L.subs.n1.y + L.subs.n1.h);
+});

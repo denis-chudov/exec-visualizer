@@ -108,6 +108,18 @@
         if (u) (users[o] = users[o] || new Set()).add(u);
       }
     }
+    // a thing placed in another thing (segments `at` their log) stands right after it, not where its kind sorts it
+    const parentObj = {};
+    for (const snap of snaps) for (const id of order) {
+      const e = snap.ents[id];
+      if (parentObj[id] === undefined && e && e.alive && !isActor(id)) parentObj[id] = e.at && decl[e.at] && !isActor(e.at) ? e.at : null;
+    }
+    const nest = (list) => {
+      const inList = new Set(list), out = [];
+      const put = (id) => { out.push(id); for (const k of list) if (parentObj[k] === id) put(k); };
+      for (const id of list) if (!inList.has(parentObj[id])) put(id);
+      return out;
+    };
     const groups = {};  // container -> [{id: actor, members: [actor, ...its things]}]
     const loose = {};   // container -> objects shared by several actors, or used by none
     for (const c of containers) {
@@ -122,8 +134,8 @@
         const us = [...(users[id] || [])].filter((u) => u !== c && acts.includes(u) && !containers.has(u));
         if (us.length === 1 && !(users[id] || new Set()).has(c)) own[id] = us[0];
       }
-      groups[c] = acts.map((a) => ({ id: a, members: [a].concat(its.filter((id) => own[id] === a).sort(byKind(objRank))) }));
-      loose[c] = its.filter((id) => !isActor(id) && !own[id]).sort(byKind(objRank));
+      groups[c] = acts.map((a) => ({ id: a, members: [a].concat(nest(its.filter((id) => own[id] === a).sort(byKind(objRank)))) }));
+      loose[c] = nest(its.filter((id) => !isActor(id) && !own[id]).sort(byKind(objRank)));
     }
 
     // sizes bottom-up: a flow of cells (CELL for an entity, a scaled frame for a nested container)

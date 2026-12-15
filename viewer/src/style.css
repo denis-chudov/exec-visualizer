@@ -40,7 +40,7 @@
 .execviz .at { display: inline-block; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--warn); border: 1px solid #5a3a12; border-radius: 4px; padding: 0 4px; margin-right: 6px; }
 .execviz .legend { margin-top: 12px; display: flex; gap: 12px; font-size: 11px; color: var(--dim); flex-wrap: wrap; }
 .execviz .t-ok { color: var(--ok); } .execviz .t-good { color: var(--good); } .execviz .t-progress { color: var(--progress); } .execviz .t-warn { color: var(--warn); } .execviz .t-bad { color: var(--bad); } .execviz .t-neutral { color: #8fc4e6; }
-.execviz .ev-hud { position: absolute; left: 14px; right: 14px; bottom: 12px; pointer-events: none; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.execviz .ev-hud { position: absolute; left: 14px; right: 14px; top: 0; pointer-events: none; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .execviz .ev-caption { text-shadow: 0 1px 2px #000; background: rgba(6, 14, 22, .88); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; max-width: 900px; font-size: 14px; color: #e6f5ff; backdrop-filter: blur(4px); }
 .execviz .ev-caption.result { border-color: var(--bad); box-shadow: 0 0 18px rgba(255, 60, 80, .25); }
 .execviz .ev-caption.result.normal { border-color: var(--good); box-shadow: 0 0 18px rgba(70, 224, 140, .25); }
@@ -173,8 +173,10 @@
 .execviz[data-code="1"][data-hb="1"] .ev-view3d, .execviz[data-code="1"][data-hb="1"] .ev-labels, .execviz[data-code="1"][data-hb="1"] .ev-view2d { top: var(--dvh); bottom: var(--hbh); }
 .execviz[data-kind="diff"] .ev-hbview { top: auto; bottom: 0; border-bottom: 0; border-top: 1px solid var(--line); }
 .execviz[data-kind="diff"] .ev-hbsplit { top: auto; bottom: var(--hbh); margin-top: 0; margin-bottom: -4px; }
-.execviz[data-code="1"] .ev-hud { top: calc(var(--dvh) + 8px); }
-.execviz[data-kind="diff"]:not([data-code="1"]) .ev-hud { top: 8px; }
+/* the caption: at the top left of the scene, flush; below the HB panel (on top in a scenario that is not a diff) and
+   below the code panel */
+.execviz[data-hb="1"]:not([data-kind="diff"]) .ev-hud { top: var(--hbh); }
+.execviz[data-code="1"] .ev-hud { top: var(--dvh); }
 .execviz .dv-head { display: flex; align-items: center; gap: 4px; padding: 3px 6px; background: #2b2d30; border-bottom: 1px solid #1e1f22; min-height: 28px; }
 .execviz .dv-nav { background: #393b40; color: #dfe1e5; border: 0; border-radius: 4px; width: 24px; height: 22px; cursor: pointer; font-size: 10px; }
 .execviz .dv-font { width: 30px; font: 600 11px ui-sans-serif, system-ui, sans-serif; }
@@ -238,7 +240,7 @@
 .execviz[data-size~="small"] footer .ev-first, .execviz[data-size~="small"] footer .ev-stepmode, .execviz[data-size~="small"] footer .speedl > span { display: none; }
 .execviz[data-size~="small"] .ev-caption { font-size: 12px; padding: 5px 8px; }
 .execviz[data-size~="small"] .ev-what { display: none; }
-.execviz[data-size~="small"] .ev-hud { left: 6px; right: 6px; bottom: 6px; }
+.execviz[data-size~="small"] .ev-hud { left: 6px; right: 6px; }
 .execviz[data-size~="tiny"] footer .btn.toggle { display: none; }
 .execviz[data-size~="tiny"] .ev-scrub { min-width: 40px; }
 /* panels switched off by the host (options or the API) */
@@ -251,7 +253,7 @@
 .execviz[data-controls="0"]:not([data-header="0"]) { grid-template-rows: auto 1fr 0; }
 .execviz[data-codepanel="external"] .ev-diffview, .execviz[data-codepanel="external"] .ev-dvsplit, .execviz[data-codepanel="external"] .ev-codebtn { display: none !important; }
 .execviz[data-codepanel="external"] .ev-view3d, .execviz[data-codepanel="external"] .ev-labels, .execviz[data-codepanel="external"] .ev-view2d { top: 0; }
-.execviz[data-codepanel="external"] .ev-hud { top: auto; }
+.execviz[data-codepanel="external"] .ev-hud { top: 0; }
 .execviz:focus { outline: none; }
 .execviz:focus-visible { outline: 1px solid var(--line); outline-offset: -1px; }
 /* a light theme for the panels around the scene (the scene and the code stay dark) */
@@ -319,6 +321,5 @@
 .execviz[data-run="added2"] .ev-caption { border-color: color-mix(in srgb, var(--added2) 55%, transparent); }
 .execviz[data-size~="small"] .ev-narr { display: none; }
 .execviz[data-size~="small"] .ev-runs .chip { padding: 3px 8px; font-size: 11px; }
-/* a diff's caption sits at the top of the scene, flush, left of the chips of the runs */
-.execviz[data-alt="1"][data-code="1"]:not([data-codepanel="external"]) .ev-hud { top: calc(var(--dvh) + 8px); right: var(--runsw, 190px); }
-.execviz[data-alt="1"][data-kind="diff"]:not([data-code="1"]):not([data-codepanel="external"]) .ev-hud { top: 8px; right: var(--runsw, 190px); }
+/* with alternatives the caption ends left of the chips of the runs (top right) */
+.execviz[data-alt="1"] .ev-hud { right: var(--runsw, 190px); }
