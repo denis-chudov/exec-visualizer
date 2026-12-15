@@ -15,7 +15,17 @@
   // ?voice=NAME was the second take of the voice-over before; keep it working
   const q = new URLSearchParams(location.search);
   if (q.has('voice') && !/^(0|1|true|false|on|off|yes|no)?$/i.test(q.get('voice'))) given.voiceVariant = q.get('voice');
+  if (q.get('debug') === 'audio') given.debugAudio = true;   // ?debug=audio: log every voice clip decision
   const opts = NS.embed.parseOptions(location.search, el.dataset, given);   // a take name in ?voice= is not a boolean: skipped there
   if (framed && !('hash' in el.dataset) && !q.has('hash')) opts.hash = false;
-  NS.app = NS.mount(el, opts);
+  // the scenarios: scenarios.bundle.js, loaded here with the load time in its URL, so a rebuilt bundle is never
+  // taken from the browser's cache (a page that included it itself already has it)
+  const start = () => { NS.app = NS.mount(el, opts); };
+  if (global.EXECVIZ_SCENARIOS || el.dataset.bundle === '0') start();
+  else {
+    const s = document.createElement('script');
+    s.src = 'scenarios.bundle.js?v=' + Date.now().toString(36);
+    s.onload = start; s.onerror = start;
+    document.head.appendChild(s);
+  }
 })(typeof self !== 'undefined' ? self : this);

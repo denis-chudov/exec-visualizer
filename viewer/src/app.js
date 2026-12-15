@@ -79,6 +79,10 @@
   const audioUrl = (p) => {
     try { return O.audioBase ? new URL(String(p).replace(/^audio\//, ''), O.audioBase.replace(/\/?$/, '/')).href : url(p); } catch (e) { return p; }
   };
+  // the browser must not play a cached clip or read a cached voice.js after a new voice-over: a version in the URL
+  // (a clip: from its text and length, which change when it is made again; voice.js and code: the load time)
+  const fresh = (u, v) => { try { const x = new URL(u, document.baseURI); x.searchParams.set('v', v); return x.href; } catch (e) { return u; } };
+  const clipStamp = (s) => { let h = 2166136261; for (const ch of `${s.file}|${s.dur}|${s.text}`) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0; return h.toString(36); };
   const store = {
     get: (k) => { if (!O.storage) return null; try { return localStorage.getItem('execviz.' + k); } catch (e) { return null; } },
     set: (k, v) => { if (!O.storage) return; try { localStorage.setItem('execviz.' + k, v); } catch (e) { /* file:// may forbid storage */ } }
@@ -171,6 +175,10 @@
 
   // ---- voice-over (audio/<ID>/voice.js + step-NN.ogg or .wav, made by tools/voice.py) ----
   const voiceBtn = $('.ev-voice');
+  // ?debug=audio: every clip decision in the console
+  const dbgAudio = !!O.debugAudio;
+  let dbgLast;
+  const dbg = (...x) => { if (dbgAudio) console.log('[execviz audio]', ...x); };
   // one preloaded <audio> per step, so a step starts without a decode delay
   let players = {};                // run ('' without alternatives) -> one <audio> per step of that run
   let sayPlayers = {};             // a narration phrase's key -> its <audio>
@@ -186,18 +194,27 @@
     // voice, never a stale one after the text was edited (voice.js from before 'src' was added: by step count)
     const make = (s) => {
       if (!s.file) return null;
-      const a = new Audio(); a.preload = 'auto'; a.src = audioUrl(s.file); a.load(); allAudio.add(a);
+      const a = new Audio(); a.preload = 'auto'; a.src = fresh(audioUrl(s.file), clipStamp(s)); a.load(); allAudio.add(a);
       // the file decides how long the step lasts: a recording swapped in by hand keeps the timing right
       a.addEventListener('loadedmetadata', () => { if (Number.isFinite(a.duration) && a.duration > 0 && Math.abs(a.duration - s.dur) > 0.05) s.dur = a.duration; });
       return a;
     };
     players = {}; sayPlayers = {};
+    const stale = [];
     for (const run of st.alt ? st.alt.runs : ['']) {
       const steps = st.voice && st.model ? vStepsOf(run) : [];
       const ms = st.model ? (run ? st.alt.models[run] : st.model).steps : [];
       const legacy = steps.every((s) => s.src == null);
       players[run] = steps.map((s, k) => (k < ms.length && (legacy ? steps.length === ms.length : s.src === ms[k].text) ? make(s) : null));
+      // a step without its recording stays silent: say which and why, in the console (no error otherwise)
+      const silent = ms.map((m, k) => (players[run][k] ? null : !steps[k] ? `${k + 1} (no recording)` : `${k + 1} (made from other text)`)).filter(Boolean);
+      if (st.voice && silent.length) {
+        stale.push(`${run || 'steps'}: ${silent.join(', ')}`);
+        if (dbgAudio) silent.forEach((x) => { const k = parseInt(x, 10) - 1; dbg('silent', run || '-', x, 'on screen:', JSON.stringify(ms[k].text), 'recorded:', JSON.stringify(steps[k] ? steps[k].src : null)); });
+      }
     }
+    st.voiceStale = stale.length;
+    if (stale.length) console.warn(`execviz: the voice-over of ${(st.model && st.model.meta.id) || 'this scenario'} does not match the step texts, these stay silent: ${stale.join('; ')}. Remake it: python tools/voice.py ${(st.model && st.model.meta.id) || 'ID'}`);
     const said = st.voice && st.voice.narration ? st.voice.narration : {};
     for (const s of st.story) if (s.t === 'say' && said[s.key] && said[s.key].src === s.text) sayPlayers[s.key] = make(said[s.key]);
     const mi = st.model ? st.model.intro : [];
@@ -212,7 +229,7 @@
     voiceBtn.classList.toggle('none', !has);
     voiceBtn.disabled = !has;
     voiceBtn.textContent = (has && st.voiceOn ? '🔊 ' : '🔈 ') + T.voice;
-    voiceBtn.title = has ? `Voice-over (V): ${st.voice.speaker}, ${st.voice.effect}` : 'No voice-over for this scenario. Make one: python tools/voice.py ' + ((st.model && st.model.meta.id) || 'ID');
+    voiceBtn.title = has ? `Voice-over (V): ${st.voice.speaker}, ${st.voice.effect}` + (st.voiceStale ? ` · some steps stay silent: their text changed after the recording (python tools/voice.py ${st.model.meta.id})` : '') : 'No voice-over for this scenario. Make one: python tools/voice.py ' + ((st.model && st.model.meta.id) || 'ID');
   }
   function attachVoice(id) {
     stopAudio();
@@ -225,7 +242,7 @@
     const variant = String(O.voiceVariant || '').replace(/[^\w-]/g, '');
     const load = (dir, fallback) => {
       const s = document.createElement('script');
-      s.src = audioUrl(`audio/${encodeURIComponent(dir)}/voice.js`);
+      s.src = fresh(audioUrl(`audio/${encodeURIComponent(dir)}/voice.js`), Date.now().toString(36));   // never a cached voice.js
       s.onload = () => { if (st.model && st.model.meta.id === id) { st.voice = voiceFor(id); buildPlayers(); updateVoiceBtn(); } };
       s.onerror = () => { s.remove(); if (fallback) load(fallback); };
       document.head.appendChild(s);
@@ -301,12 +318,13 @@
   // keep the audio in step with the position: playing while the voice of the current step lasts
   // The step clock waits for its audio to actually start (st.voiceWait), so the first word is never cut.
   function startAudio(a, t) {
+    dbg('play', st.audioK, a.src.split('/').slice(-2).join('/'), 'from', t.toFixed(2) + 's', 'rate', audioRate(), 'muted', a.muted, 'volume', a.volume);
     a.playbackRate = audioRate(); a.preservesPitch = true;
     try { a.currentTime = t; } catch (e) { /* not loaded yet: starts from 0 */ }
     st.voiceWait = performance.now();
     const done = () => { st.voiceWait = 0; };
     a.addEventListener('playing', done, { once: true });
-    a.play().catch(done);
+    a.play().catch((e) => { console.warn('execviz: a voice clip did not play, going on without it:', a.src, e && e.message); done(); });
   }
   function syncVoice() {
     const cur = curPlayer();
@@ -321,6 +339,7 @@
       t = v ? slotT(st.sp - key, key, stepLen(key)) * audioRate() : 0;
     }
     const a = playerOf(key);
+    if (dbgAudio && st.playing && key !== dbgLast) { dbgLast = key; dbg('slot', key, v ? 'has voice ' + v.dur + 's' : 'no voice', a ? '' : '(no player)', inIntro() ? 'intro' : st.story[key] ? JSON.stringify({ t: st.story[key].t, run: st.story[key].run, k: st.story[key].k, key: st.story[key].key }) : ''); }
     if (!v || !a) return stop();
     if (t >= v.dur - 0.02) return stop();
     if (st.audioK !== key) { if (cur) cur.pause(); st.audioK = key; startAudio(a, t); return; }
@@ -494,6 +513,9 @@
     }
     for (const b of chips.querySelectorAll('button')) { b.classList.toggle('on', b.dataset.r === st.branch); b.classList.toggle('only', st.single === b.dataset.r); }
     for (const b of $$('.ev-narr button')) b.classList.toggle('on', !st.single && b.dataset.n === st.narr);
+    // a caption at the top of the scene keeps clear of the chips: their width, measured
+    const w = box.offsetWidth;
+    if (w) root.style.setProperty('--runsw', (w + 24) + 'px');
   }
   // the scene's background follows the run on screen: baseline dark blue, alternative 1 violet, 2 emerald (1 s)
   // [background r, g, b (0..255), board multipliers r, g, b]
@@ -818,7 +840,7 @@
     if (srcTried[id]) { dv.message(`no code for ${id}: run node tools/bundle.js (it writes scenarios/${id}.src.js from the scenario's "source")`); return; }
     srcTried[id] = true;
     const s = document.createElement('script');
-    s.src = url(`scenarios/${encodeURIComponent(id)}.src.js`);
+    s.src = fresh(url(`scenarios/${encodeURIComponent(id)}.src.js`), Date.now().toString(36));
     s.onload = () => { if (st.model && st.model.meta.id === id) { dv.setSource((global.EXECVIZ_SRC || {})[id]); st.dvKey = null; draw(0); } };
     s.onerror = () => { s.remove(); dv.message(`no code for ${id}: run node tools/bundle.js (it writes scenarios/${id}.src.js from the scenario's "source")`); };
     document.head.appendChild(s);

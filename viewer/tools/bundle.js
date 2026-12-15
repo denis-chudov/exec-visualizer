@@ -16,6 +16,18 @@ if (process.argv.includes('--check')) {
 } else {
   fs.writeFileSync(out, body);
   console.log(`wrote ${out} (${all.length} scenarios)`);
+  // index.html: every script and style sheet with a hash of its content in the URL (?v=), so a browser never runs an
+  // old copy of changed code from its cache; the hash changes only when the file does
+  const page = path.join(__dirname, '..', 'index.html');
+  if (fs.existsSync(page)) {
+    const html = fs.readFileSync(page, 'utf8');
+    const stamped = html.replace(/(<(?:script|link)\b[^>]*?\s(?:src|href)=")((?:src|vendor)\/[\w./-]+\.(?:js|css))(?:\?v=\w*)?(")/g, (m, a, f, z) => {
+      const file = path.join(__dirname, '..', f);
+      if (!fs.existsSync(file)) return a + f + z;
+      return a + f + '?v=' + require('crypto').createHash('sha1').update(fs.readFileSync(file, 'latin1').replace(/\r\n/g, '\n'), 'latin1').digest('hex').slice(0, 8) + z;
+    });
+    if (stamped !== html) { fs.writeFileSync(page, stamped); console.log('  index.html: code versions updated'); }
+  }
   // a diff's code (its source resolved: files before and after, the diff): scenarios/<ID>.src.js, loaded on demand
   const diffsrc = require('./diffsrc.js');
   for (const sc of all) {

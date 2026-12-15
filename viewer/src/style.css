@@ -319,6 +319,6 @@
 .execviz[data-run="added2"] .ev-caption { border-color: color-mix(in srgb, var(--added2) 55%, transparent); }
 .execviz[data-size~="small"] .ev-narr { display: none; }
 .execviz[data-size~="small"] .ev-runs .chip { padding: 3px 8px; font-size: 11px; }
-/* a diff's caption sits at the top of the scene: below the chips of the runs */
-.execviz[data-alt="1"][data-code="1"]:not([data-codepanel="external"]) .ev-hud { top: calc(var(--dvh) + 74px); }
-.execviz[data-alt="1"][data-kind="diff"]:not([data-code="1"]):not([data-codepanel="external"]) .ev-hud { top: 74px; }
+/* a diff's caption sits at the top of the scene, flush, left of the chips of the runs */
+.execviz[data-alt="1"][data-code="1"]:not([data-codepanel="external"]) .ev-hud { top: calc(var(--dvh) + 8px); right: var(--runsw, 190px); }
+.execviz[data-alt="1"][data-kind="diff"]:not([data-code="1"]):not([data-codepanel="external"]) .ev-hud { top: 8px; right: var(--runsw, 190px); }
